@@ -57,12 +57,14 @@ export async function runSearchTool(
   }
 
   try {
-    const outcome = searchManuals({
+    const outcome = await searchManuals({
       repository: corpus.repository,
       docsLine: corpus.docsLine,
       lang: corpus.lang,
       query: input.query,
       limit: input.limit ?? 5,
+      strategy: corpus.searchStrategy,
+      embeddings: corpus.requireEmbeddings(),
     });
 
     const results = outcome.hits.map((hit) => ({

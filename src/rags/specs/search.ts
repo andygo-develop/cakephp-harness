@@ -9,7 +9,15 @@ import path from 'node:path';
 
 import { harnessPaths } from '../../cli/cakephp/project.js';
 import { HarnessError, commandHint } from '../../errors.js';
-import { buildMatchExpression, tokenizeQuery } from '../manuals/search.js';
+import { embeddingsNotReadyError, fuseHybrid, hybridPoolSize } from '../embeddings/hybrid.js';
+import type { EmbeddingProvider } from '../embeddings/provider.js';
+import { createTransformersEmbeddingProvider } from '../embeddings/transformers-provider.js';
+import {
+  buildMatchExpression,
+  buildPrefixExpression,
+  tokenizeQuery,
+  type LexicalStrategy,
+} from '../manuals/search.js';
 import { SpecRepository, type SpecHit } from './repository.js';
 
 /** Location of the project spec index — separate from the manual index. */
@@ -17,50 +25,122 @@ export function specIndexFile(root: string): string {
   return path.join(harnessPaths(root).indexDir, 'specs.sqlite');
 }
 
+/** See DEFAULT_LIMIT in the manual searcher. */
+const DEFAULT_LIMIT = 5;
+
 export interface SpecSearchOutcome {
   hits: SpecHit[];
-  strategy: 'all-terms' | 'any-term' | 'prefix' | 'none';
+  strategy: LexicalStrategy | 'hybrid';
+  /** See SearchOutcome.lexicalStrategy in the manual searcher. */
+  lexicalStrategy?: LexicalStrategy;
   terms: string[];
 }
 
-export function searchSpecs(options: {
+export interface SearchSpecsOptions {
   repository: SpecRepository;
   query: string;
   limit?: number;
-}): SpecSearchOutcome {
-  const terms = tokenizeQuery(options.query);
-  const limit = options.limit ?? 5;
+  /** See SearchOptions.strategy in the manual searcher. */
+  strategy?: 'bm25' | 'hybrid';
+  embeddings?: EmbeddingProvider;
+}
 
-  if (terms.length === 0) {
-    return { hits: [], strategy: 'none', terms };
-  }
-
-  const run = (expression: string): SpecHit[] => options.repository.search(expression, limit);
+function bm25Candidates(
+  repository: SpecRepository,
+  terms: readonly string[],
+  limit: number,
+): { hits: SpecHit[]; strategy: LexicalStrategy } {
+  const run = (expression: string): SpecHit[] => repository.search(expression, limit);
 
   const all = run(buildMatchExpression(terms, 'AND'));
   if (all.length > 0) {
-    return { hits: all, strategy: 'all-terms', terms };
+    return { hits: all, strategy: 'all-terms' };
   }
 
   if (terms.length > 1) {
     const any = run(buildMatchExpression(terms, 'OR'));
     if (any.length > 0) {
-      return { hits: any, strategy: 'any-term', terms };
+      return { hits: any, strategy: 'any-term' };
     }
   }
 
-  const prefix = run(terms.map((term) => `"${term.replace(/"/g, '""')}" *`).join(' OR '));
-  return { hits: prefix, strategy: prefix.length > 0 ? 'prefix' : 'none', terms };
+  const prefix = run(buildPrefixExpression(terms));
+  return { hits: prefix, strategy: prefix.length > 0 ? 'prefix' : 'none' };
 }
 
-export interface OpenSpecCorpusOptions {
+/** See hybridSearch in the manual searcher — same fusion, specs' own repository. */
+async function hybridSearch(
+  options: SearchSpecsOptions,
+  terms: readonly string[],
+  limit: number,
+): Promise<SpecSearchOutcome> {
+  const embeddings = options.embeddings;
+  if (!embeddings) {
+    throw new HarnessError('Hybrid search requires an embeddings provider.', {
+      hint: 'This is an internal error — searchSpecs was called with strategy "hybrid" but no embeddings.',
+    });
+  }
+
+  const lexical = bm25Candidates(options.repository, terms, hybridPoolSize(limit));
+
+  const hits = await fuseHybrid({
+    corpus: {
+      listVectors: (model) => options.repository.listVectors(model),
+      get: (id) => options.repository.get(id),
+    },
+    embeddings,
+    query: options.query,
+    limit,
+    lexicalHits: lexical.hits,
+  });
+
+  return {
+    hits,
+    strategy: hits.length > 0 ? 'hybrid' : 'none',
+    lexicalStrategy: lexical.strategy,
+    terms: [...terms],
+  };
+}
+
+export async function searchSpecs(options: SearchSpecsOptions): Promise<SpecSearchOutcome> {
+  const terms = tokenizeQuery(options.query);
+  const limit = options.limit ?? DEFAULT_LIMIT;
+
+  if (terms.length === 0) {
+    return { hits: [], strategy: 'none', terms };
+  }
+
+  if (options.strategy === 'hybrid') {
+    return hybridSearch(options, terms, limit);
+  }
+
+  const { hits, strategy } = bm25Candidates(options.repository, terms, limit);
+  return { hits, strategy, terms };
+}
+
+/**
+ * How the spec corpus should be searched.
+ *
+ * A discriminated union rather than two independent optional fields, because
+ * `embeddingModel` is genuinely required under `hybrid`. Expressed as two
+ * optionals, a caller could omit it and get an error naming a default model
+ * they never chose, while the corpus was embedded with a different one.
+ */
+export type SpecCorpusStrategy =
+  | { searchStrategy?: 'bm25'; embeddingModel?: never }
+  | { searchStrategy: 'hybrid'; embeddingModel: string };
+
+export type OpenSpecCorpusOptions = {
   root: string;
   enabled: boolean;
-}
+} & SpecCorpusStrategy;
 
 export interface ResolvedSpecCorpus {
   repository: SpecRepository;
   documentCount: number;
+  searchStrategy: 'bm25' | 'hybrid';
+  /** See ResolvedCorpus.requireEmbeddings in the manual corpus — same contract. */
+  requireEmbeddings(): EmbeddingProvider | undefined;
   close(): void;
 }
 
@@ -101,5 +181,28 @@ export async function openSpecCorpus(options: OpenSpecCorpusOptions): Promise<Re
     });
   }
 
-  return { repository, documentCount, close: () => repository.close() };
+  const requireEmbeddingsFor = (model: string) => (): EmbeddingProvider => {
+    const embedded = repository.vectorCount(model);
+    if (embedded < documentCount) {
+      throw embeddingsNotReadyError({
+        what: 'the project spec index',
+        model,
+        embedded,
+        total: documentCount,
+        command: 'cakephp-harness specs index',
+      });
+    }
+    return createTransformersEmbeddingProvider(model);
+  };
+
+  return {
+    repository,
+    documentCount,
+    searchStrategy: options.searchStrategy ?? 'bm25',
+    requireEmbeddings:
+      options.searchStrategy === 'hybrid'
+        ? requireEmbeddingsFor(options.embeddingModel)
+        : () => undefined,
+    close: () => repository.close(),
+  };
 }

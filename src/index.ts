@@ -18,7 +18,37 @@ export {
 export { findProjectRoot, harnessPaths, requireCakePhpProject, type CakePhpProject } from './cli/cakephp/project.js';
 
 export { ensureConfig, loadConfig, requireConfig, saveConfig, updateConfig } from './generators/config-generator/config.js';
-export { configSchema, defaultConfig, CURRENT_CONFIG_VERSION, type HarnessConfig } from './generators/config-generator/schema.js';
+export {
+  configSchema,
+  defaultConfig,
+  CURRENT_CONFIG_VERSION,
+  DEFAULT_EMBEDDING_MODEL,
+  type HarnessConfig,
+} from './generators/config-generator/schema.js';
+
+export {
+  type EmbeddingProvider,
+  cosineSimilarity,
+  deserializeVector,
+  serializeVector,
+} from './rags/embeddings/provider.js';
+export { reciprocalRankFusion, rankByScore } from './rags/embeddings/rrf.js';
+export {
+  embeddingsNotReadyError,
+  fuseHybrid,
+  hybridPoolSize,
+  type HybridCorpus,
+  type HybridDocument,
+} from './rags/embeddings/hybrid.js';
+export {
+  createEmbeddingWriter,
+  embeddingText,
+  EMBED_BATCH_SIZE,
+  type EmbeddableChunk,
+  type EmbeddingWriter,
+  type VectorStore,
+} from './rags/embeddings/indexing.js';
+export { createTransformersEmbeddingProvider } from './rags/embeddings/transformers-provider.js';
 
 export { openCorpus, type ResolvedCorpus } from './rags/manuals/corpus.js';
 export {
@@ -33,7 +63,14 @@ export {
 export { indexManuals, listMarkdownFiles, type IndexResult } from './rags/manuals/indexer.js';
 export { hashContent, parsePage, sectionForPath, urlForPath, type ParsedChunk } from './rags/manuals/parser.js';
 export { ManualRepository, type SearchHit, type StoredDocument } from './rags/manuals/repository.js';
-export { buildMatchExpression, searchManuals, tokenizeQuery, type SearchOutcome } from './rags/manuals/search.js';
+export {
+  buildMatchExpression,
+  buildPrefixExpression,
+  searchManuals,
+  tokenizeQuery,
+  type LexicalStrategy,
+  type SearchOutcome,
+} from './rags/manuals/search.js';
 
 export { createServer, startMcpServer, SERVER_NAME } from './mcp/server.js';
 export { createMcpContext, type McpContext } from './mcp/context.js';
@@ -96,7 +133,16 @@ export { discoverSpecFiles, globToRegExp } from './rags/specs/discovery.js';
 export { indexSpecs, type SpecIndexResult } from './rags/specs/indexer.js';
 export { parseSpec, sectionForSpecPath, type SpecChunk } from './rags/specs/parser.js';
 export { SpecRepository, type SpecHit, type StoredSpec } from './rags/specs/repository.js';
-export { openSpecCorpus, searchSpecs, specIndexFile } from './rags/specs/search.js';
+export {
+  openSpecCorpus,
+  searchSpecs,
+  specIndexFile,
+  type OpenSpecCorpusOptions,
+  type ResolvedSpecCorpus,
+  type SpecCorpusStrategy,
+  type SearchSpecsOptions,
+  type SpecSearchOutcome,
+} from './rags/specs/search.js';
 
 export { installSkill, skillDirFor, type SkillInstallResult } from './generators/skill/installer.js';
 export { agentsDirFor, installAgents, AGENT_NAMES } from './generators/agent/installer.js';

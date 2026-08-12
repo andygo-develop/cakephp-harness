@@ -6,6 +6,7 @@
  * repository until the developer asks for it.
  */
 import { logger } from '../../../logger.js';
+import { createTransformersEmbeddingProvider } from '../../../rags/embeddings/transformers-provider.js';
 import { indexSpecs, type SpecIndexResult } from '../../../rags/specs/indexer.js';
 import { SpecRepository } from '../../../rags/specs/repository.js';
 import { specIndexFile } from '../../../rags/specs/search.js';
@@ -27,11 +28,17 @@ export async function runSpecsIndex(options: SpecsIndexOptions = {}): Promise<Sp
       repository.deleteByIds([...repository.hashes().keys()]);
     }
 
+    const embeddings =
+      config.index.searchStrategy === 'hybrid'
+        ? createTransformersEmbeddingProvider(config.index.embeddingModel)
+        : undefined;
+
     const result = await indexSpecs({
       repository,
       root: project.root,
       include: config.specs.include,
       exclude: config.specs.exclude,
+      embeddings,
     });
 
     if (!config.specs.enabled) {
@@ -56,8 +63,12 @@ export function reportSpecsIndex(result: SpecIndexResult): void {
     return;
   }
 
+  // See reportIndexResult in the manual indexer for why `embedded` counts here.
   if (result.added + result.updated + result.removed === 0) {
-    logger.success(`Spec index already current — ${result.total} documents from ${result.files} files`);
+    logger.success(
+      `Spec index already current — ${result.total} documents from ${result.files} files` +
+        (result.embedded > 0 ? '' : ', nothing to do'),
+    );
   } else {
     logger.success(
       `Indexed ${result.total} spec documents from ${result.files} files ` +
@@ -67,6 +78,10 @@ export function reportSpecsIndex(result: SpecIndexResult): void {
 
   if (result.truncated) {
     logger.warn('Discovery stopped at the file limit — narrow "specs.include" to index the rest.');
+  }
+
+  if (result.embedded > 0) {
+    logger.success(`Computed embeddings for ${result.embedded} chunks (hybrid search)`);
   }
 }
 

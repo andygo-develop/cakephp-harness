@@ -10,7 +10,7 @@ import {
   runDoctor,
   type DoctorReport,
 } from '../cli/commands/doctor.js';
-import { resetConfigCache } from '../generators/config-generator/config.js';
+import { resetConfigCache, updateConfig } from '../generators/config-generator/config.js';
 import { installSkill } from '../generators/skill/installer.js';
 import { cleanupTempDirs, makeIndexedProject, makeProject } from './helpers.js';
 
@@ -138,6 +138,28 @@ describe('doctor on a healthy project', () => {
     expect(report.ok).toBe(true);
     expect(report.checks).toHaveLength(9);
     expect(report.commands).toEqual(DOCTOR_COMMANDS);
+  });
+
+  it('blames only search when hybrid is configured but not yet embedded', async () => {
+    // doctor is the setup health check, so it has to point at the actual
+    // problem. The index itself is fine and reading a document by id works;
+    // only hybrid *search* is unusable until the corpus is embedded.
+    const root = await makeHealthyProject();
+    await updateConfig(root, (current) => ({
+      ...current,
+      index: { ...current.index, searchStrategy: 'hybrid' as const },
+    }));
+    resetConfigCache();
+
+    const report = await runDoctor(root);
+
+    expect(statusOf(report, 'index')).toBe('ok');
+    expect(statusOf(report, 'tool:get_cakephp_manual')).toBe('ok');
+    expect(statusOf(report, 'tool:search_cakephp_manual')).toBe('fail');
+
+    const hint = report.checks.find((check) => check.id === 'tool:search_cakephp_manual')?.hint;
+    expect(hint).toMatch(/not been fully indexed with embeddings/);
+    expect(hint).toMatch(/cakephp-harness manuals update/);
   });
 });
 

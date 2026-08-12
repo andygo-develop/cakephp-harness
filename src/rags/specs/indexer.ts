@@ -8,8 +8,10 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { logger } from '../../logger.js';
+import { createEmbeddingWriter } from '../embeddings/indexing.js';
+import type { EmbeddingProvider } from '../embeddings/provider.js';
 import { discoverSpecFiles } from './discovery.js';
-import { parseSpec } from './parser.js';
+import { parseSpec, type SpecChunk } from './parser.js';
 import type { SpecRepository } from './repository.js';
 
 export interface SpecIndexResult {
@@ -19,6 +21,8 @@ export interface SpecIndexResult {
   removed: number;
   unchanged: number;
   total: number;
+  /** Chunks embedded this run — 0 unless `embeddings` was passed in. */
+  embedded: number;
   truncated: boolean;
   durationMs: number;
 }
@@ -29,6 +33,8 @@ export interface IndexSpecsOptions {
   include: readonly string[];
   exclude: readonly string[];
   limit?: number;
+  /** See `IndexOptions.embeddings` in the manual indexer. */
+  embeddings?: EmbeddingProvider;
 }
 
 export async function indexSpecs(options: IndexSpecsOptions): Promise<SpecIndexResult> {
@@ -45,6 +51,15 @@ export async function indexSpecs(options: IndexSpecsOptions): Promise<SpecIndexR
   const seen = new Set<string>();
   const updatedAt = new Date().toISOString();
 
+  /** See `alreadyEmbedded` in the manual indexer — same reasoning, specs' corpus. */
+  const alreadyEmbedded = options.embeddings
+    ? options.repository.idsWithVectors(options.embeddings.model)
+    : new Set<string>();
+
+  const writer = options.embeddings
+    ? createEmbeddingWriter(options.repository, options.embeddings)
+    : undefined;
+
   let added = 0;
   let updated = 0;
   let unchanged = 0;
@@ -58,6 +73,7 @@ export async function indexSpecs(options: IndexSpecsOptions): Promise<SpecIndexR
     }
 
     const chunks = parseSpec({ path: file, source });
+    const toEmbed: SpecChunk[] = [];
 
     options.repository.transaction(() => {
       for (const chunk of chunks) {
@@ -73,9 +89,19 @@ export async function indexSpecs(options: IndexSpecsOptions): Promise<SpecIndexR
         } else {
           unchanged += 1;
         }
+
+        if (writer && (previous !== chunk.hash || !alreadyEmbedded.has(chunk.id))) {
+          toEmbed.push(chunk);
+        }
       }
     });
+
+    for (const chunk of toEmbed) {
+      await writer!.add(chunk);
+    }
   }
+
+  await writer?.flush();
 
   const removedIds = [...existing.keys()].filter((id) => !seen.has(id));
   if (removedIds.length > 0) {
@@ -98,6 +124,7 @@ export async function indexSpecs(options: IndexSpecsOptions): Promise<SpecIndexR
     removed: removedIds.length,
     unchanged,
     total: options.repository.count(),
+    embedded: writer?.written ?? 0,
     truncated,
     durationMs: Date.now() - startedAt,
   };

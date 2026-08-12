@@ -57,7 +57,15 @@ export const getSpecOutputShape = {
 async function openCorpus(context: McpContext) {
   const project = await requireCakePhpProject(context.cwd);
   const config = await requireConfig(project.root);
-  return openSpecCorpus({ root: project.root, enabled: config.specs.enabled });
+  return openSpecCorpus({
+    root: project.root,
+    enabled: config.specs.enabled,
+    // See the same spread in `specs search` — `embeddingModel` belongs to the
+    // "hybrid" branch only.
+    ...(config.index.searchStrategy === 'hybrid'
+      ? { searchStrategy: 'hybrid' as const, embeddingModel: config.index.embeddingModel }
+      : { searchStrategy: 'bm25' as const }),
+  });
 }
 
 export async function runSearchSpecsTool(
@@ -72,10 +80,12 @@ export async function runSearchSpecsTool(
   }
 
   try {
-    const outcome = searchSpecs({
+    const outcome = await searchSpecs({
       repository: corpus.repository,
       query: input.query,
       limit: input.limit ?? 5,
+      strategy: corpus.searchStrategy,
+      embeddings: corpus.requireEmbeddings(),
     });
 
     const results = outcome.hits.map((hit) => ({

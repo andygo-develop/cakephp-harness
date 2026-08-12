@@ -185,9 +185,14 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
 
   // 4. Index — opened for real, which is also what enforces version safety.
   let indexOk = false;
+  // A document id taken straight from the corpus, so get_cakephp_manual can be
+  // exercised even when search cannot run — reading a document by id does not
+  // depend on search working, and under hybrid it may be the only one that does.
+  let knownDocumentId: string | undefined;
   try {
     const corpus = await openCorpus({ root: project.root, config });
     indexOk = corpus.documentCount > 0;
+    [knownDocumentId] = corpus.repository.hashesFor(corpus.docsLine, corpus.lang).keys();
     corpus.close();
     add('index', 'Documentation index available', indexOk ? 'ok' : 'fail');
   } catch (error) {
@@ -237,8 +242,9 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
     const registered = new Set(tools.map((tool) => tool.name));
 
     // A documentId from a live search, so get_cakephp_manual can be exercised
-    // with real input instead of one we know will fail.
-    let documentId: string | undefined;
+    // with real input instead of one we know will fail. Falls back to an id
+    // read directly from the corpus when search itself is unavailable.
+    let documentId: string | undefined = knownDocumentId;
     if (indexOk && registered.has('search_cakephp_manual')) {
       const result = await client.callTool({
         name: 'search_cakephp_manual',
@@ -247,7 +253,7 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
       const structured = result.structuredContent as
         | { results?: Array<{ documentId?: string }> }
         | undefined;
-      documentId = structured?.results?.[0]?.documentId;
+      documentId = structured?.results?.[0]?.documentId ?? knownDocumentId;
     }
 
     for (const tool of MCP_TOOLS) {

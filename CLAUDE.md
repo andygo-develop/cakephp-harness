@@ -55,8 +55,26 @@ removing, or renaming CLI commands.
 - `src/cli/` - command registration and command implementations.
 - `src/cli/cakephp/` - CakePHP project/version detection.
 - `src/generators/config-generator/` - harness configuration schema and loading.
-- `src/rags/manuals/` - CakePHP manual download, parsing, indexing, and search.
-- `src/rags/specs/` - optional project-spec discovery, parsing, indexing, and search.
+- `src/rags/manuals/` - CakePHP manual download, parsing, indexing, and search
+  (bm25 by default; hybrid when `index.searchStrategy` is `"hybrid"`).
+- `src/rags/specs/` - optional project-spec discovery, parsing, indexing, and
+  search — same bm25/hybrid split as manuals.
+- `src/rags/embeddings/` - the hybrid search machinery shared by both corpora.
+  All of it is corpus-agnostic on purpose: a fix here lands once instead of
+  twice.
+  - `provider.ts` - the `EmbeddingProvider` contract, cosine similarity, and
+    vector (de)serialization. Pure and dependency-free; both repositories
+    import it on every run, bm25 included.
+  - `rrf.ts` - reciprocal rank fusion.
+  - `hybrid.ts` - the fusion pipeline itself (`fuseHybrid`, `hybridPoolSize`)
+    and the shared "not fully embedded" error. Manuals and specs supply only
+    their own `listVectors`/`get`.
+  - `indexing.ts` - the batching writer both indexers embed through.
+  - `transformers-provider.ts` - the real `@huggingface/transformers`-backed
+    provider. This is the module that must stay off the bm25 path in
+    *substance*: the optional dependency is dynamically imported inside
+    `loadPipeline`, so nothing is downloaded or loaded unless something
+    actually calls `embed()`.
 - `src/mcp/` - the MCP protocol server itself: server, context, and tools. Not
   where per-agent files get written — see `src/generators/`.
 - `src/generators/` - everything that writes files into a developer's project:
@@ -101,6 +119,30 @@ removing, or renaming CLI commands.
 - A restriction expressed for one agent (the reviewer cannot write) must be
   translated for the others, or reported as unsupported — never silently
   dropped because the syntax differs.
+- Hybrid search is opt-in and must stay that way: the default `bm25` strategy
+  may never load `@huggingface/transformers` or touch the network. It is an
+  `optionalDependencies` entry, dynamically imported inside
+  `transformers-provider.ts`'s `loadPipeline`, and only reached when something
+  calls `embed()` — which only happens under `index.searchStrategy: "hybrid"`.
+  Statically importing the pure modules in `src/rags/embeddings/` is fine and
+  expected; importing the transformers package itself at module scope is not.
+- Opting into hybrid on a corpus already indexed under bm25 must work in place.
+  Content hashes decide what to *re-index*; they say nothing about whether a
+  vector exists, so what to *embed* is decided by `idsWithVectors` as well.
+  Never make embedding conditional on the hash alone — that is how the feature
+  becomes unreachable for every existing install.
+- Embedding readiness is counted, never sampled. A partially embedded corpus
+  must be refused (`requireEmbeddings`), because ranking against a fraction of
+  the index is a silent quality collapse. `hasVectors` is a diagnostic;
+  `vectorCount` is the gate.
+- Keep the embeddings gate out of `openCorpus`/`openSpecCorpus` themselves.
+  Opening a corpus is also how document fetches and `doctor` reach it, and
+  neither needs an embedding — only search calls `requireEmbeddings()`.
+- Never call the real `createTransformersEmbeddingProvider(...).embed()` from
+  a test — it needs a network-fetched model. Use
+  `makeFakeEmbeddingProvider()` from `tests/helpers.ts` instead. Constructing
+  the real provider (without calling `.embed()`) is fine and is how
+  `requireEmbeddings()` readiness is tested offline.
 
 ## Testing Expectations
 

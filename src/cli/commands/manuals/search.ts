@@ -26,12 +26,14 @@ export async function runSearch(
   });
 
   try {
-    const outcome = searchManuals({
+    const outcome = await searchManuals({
       repository: corpus.repository,
       docsLine: corpus.docsLine,
       lang: corpus.lang,
       query,
       limit: options.limit ?? 5,
+      strategy: corpus.searchStrategy,
+      embeddings: corpus.requireEmbeddings(),
     });
 
     return { ...outcome, projectVersion: corpus.projectVersion, docsLine: corpus.docsLine };
@@ -51,7 +53,12 @@ export async function searchCommand(query: string, options: SearchCommandOptions
     return;
   }
 
-  logger.debug(`Matched using strategy: ${outcome.strategy} (terms: ${outcome.terms.join(', ')})`);
+  // Under hybrid, which bm25 pass fed the pool is the part worth knowing — see
+  // SearchOutcome.lexicalStrategy.
+  const strategy = outcome.lexicalStrategy
+    ? `${outcome.strategy} (lexical: ${outcome.lexicalStrategy})`
+    : outcome.strategy;
+  logger.debug(`Matched using strategy: ${strategy} (terms: ${outcome.terms.join(', ')})`);
   logger.print();
 
   for (const [position, hit] of outcome.hits.entries()) {

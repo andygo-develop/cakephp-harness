@@ -10,7 +10,9 @@ import path from 'node:path';
 
 import { HarnessError, commandHint } from '../../errors.js';
 import { logger } from '../../logger.js';
-import { parsePage } from './parser.js';
+import { createEmbeddingWriter } from '../embeddings/indexing.js';
+import type { EmbeddingProvider } from '../embeddings/provider.js';
+import { parsePage, type ParsedChunk } from './parser.js';
 import type { ManualRepository } from './repository.js';
 
 /**
@@ -28,6 +30,8 @@ export interface IndexResult {
   removed: number;
   unchanged: number;
   total: number;
+  /** Chunks embedded this run — 0 unless `embeddings` was passed in. */
+  embedded: number;
   durationMs: number;
 }
 
@@ -62,6 +66,15 @@ export interface IndexOptions {
   commit?: string;
   source?: string;
   syncedAt?: string;
+  /**
+   * When given, computes and stores an embedding for every chunk that changed
+   * *or* does not yet have a vector for this model — what
+   * `index.searchStrategy: "hybrid"` needs to actually search against, and what
+   * lets an already-indexed corpus be upgraded to hybrid in place. Omitted
+   * entirely for the default `bm25` strategy, so indexing stays exactly as fast
+   * and as offline as it always was.
+   */
+  embeddings?: EmbeddingProvider;
 }
 
 export async function indexManuals(options: IndexOptions): Promise<IndexResult> {
@@ -79,6 +92,24 @@ export async function indexManuals(options: IndexOptions): Promise<IndexResult> 
   const seen = new Set<string>();
   const updatedAt = new Date().toISOString();
 
+  /**
+   * A chunk needs embedding when its text changed *or* when it simply has no
+   * vector for this model yet.
+   *
+   * That second half is not an optimisation, it is the whole feature: on a
+   * corpus that was indexed under `bm25`, every hash already matches, so a
+   * hash-only test would embed nothing and hybrid search could never be
+   * switched on. It is also what makes an interrupted run resumable — whatever
+   * was already written is skipped, whatever was not is picked up.
+   */
+  const alreadyEmbedded = options.embeddings
+    ? options.repository.idsWithVectors(options.docsLine, options.lang, options.embeddings.model)
+    : new Set<string>();
+
+  const writer = options.embeddings
+    ? createEmbeddingWriter(options.repository, options.embeddings)
+    : undefined;
+
   let added = 0;
   let updated = 0;
   let unchanged = 0;
@@ -91,6 +122,10 @@ export async function indexManuals(options: IndexOptions): Promise<IndexResult> 
       path: file,
       source,
     });
+
+    // Collected inside the transaction but embedded after it commits: embedding
+    // is async, and an open SQLite transaction must not span an await.
+    const toEmbed: ParsedChunk[] = [];
 
     options.repository.transaction(() => {
       for (const chunk of chunks) {
@@ -106,9 +141,22 @@ export async function indexManuals(options: IndexOptions): Promise<IndexResult> 
         } else {
           unchanged += 1;
         }
+
+        if (writer && (previous !== chunk.hash || !alreadyEmbedded.has(chunk.id))) {
+          toEmbed.push(chunk);
+        }
       }
     });
+
+    // Embedded a file at a time rather than after the whole corpus is parsed,
+    // so peak memory is one batch instead of every chunk's full text, and an
+    // interrupted run has durably stored everything up to the last batch.
+    for (const chunk of toEmbed) {
+      await writer!.add(chunk);
+    }
   }
+
+  await writer?.flush();
 
   const removedIds = [...existing.keys()].filter((id) => !seen.has(id));
   if (removedIds.length > 0) {
@@ -142,6 +190,7 @@ export async function indexManuals(options: IndexOptions): Promise<IndexResult> 
     removed: removedIds.length,
     unchanged,
     total,
+    embedded: writer?.written ?? 0,
     durationMs: Date.now() - startedAt,
   };
 

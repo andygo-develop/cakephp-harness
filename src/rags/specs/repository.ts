@@ -8,8 +8,9 @@
  */
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
+import { deserializeVector, serializeVector } from '../embeddings/provider.js';
 import type { SpecChunk } from './parser.js';
 
 const SCHEMA_VERSION = 1;
@@ -27,6 +28,7 @@ export interface StoredSpec {
 }
 
 export interface SpecHit extends StoredSpec {
+  /** See the score doc-comment on manuals' SearchHit — same dual convention. */
   score: number;
   snippet: string;
 }
@@ -57,6 +59,9 @@ function toSpec(row: Row): StoredSpec {
 }
 
 export class SpecRepository {
+  /** Prepared once on first use — see the manual repository's upsertVector. */
+  private upsertVectorStatement?: StatementSync;
+
   private constructor(private readonly db: DatabaseSync) {}
 
   static open(indexFile: string): SpecRepository {
@@ -86,6 +91,7 @@ export class SpecRepository {
     if (version !== 0 && version !== SCHEMA_VERSION) {
       this.db.exec(`DROP TABLE IF EXISTS specs_fts;`);
       this.db.exec(`DROP TABLE IF EXISTS specs;`);
+      this.db.exec(`DROP TABLE IF EXISTS spec_vectors;`);
     }
 
     this.db.exec(`
@@ -126,6 +132,16 @@ export class SpecRepository {
         INSERT INTO specs_fts (rowid, title, heading, section, content)
         VALUES (new.rowid, new.title, new.heading, new.section, new.content);
       END;
+
+      -- See document_vectors in the manual repository for why this is keyed by
+      -- (id, model) rather than a column on 'specs'.
+      CREATE TABLE IF NOT EXISTS spec_vectors (
+        id     TEXT NOT NULL,
+        model  TEXT NOT NULL,
+        dims   INTEGER NOT NULL,
+        vector BLOB NOT NULL,
+        PRIMARY KEY (id, model)
+      );
     `);
 
     this.db
@@ -196,8 +212,10 @@ export class SpecRepository {
 
   deleteByIds(ids: readonly string[]): void {
     const statement = this.db.prepare(`DELETE FROM specs WHERE id = ?`);
+    const deleteVectors = this.db.prepare(`DELETE FROM spec_vectors WHERE id = ?`);
     for (const id of ids) {
       statement.run(id);
+      deleteVectors.run(id);
     }
   }
 
@@ -214,6 +232,52 @@ export class SpecRepository {
   get(id: string): StoredSpec | undefined {
     const row = this.db.prepare(`SELECT * FROM specs WHERE id = ?`).get(id) as Row | undefined;
     return row ? toSpec(row) : undefined;
+  }
+
+  /** Stores (or replaces) a chunk's embedding for one model. */
+  upsertVector(id: string, model: string, vector: Float32Array): void {
+    this.upsertVectorStatement ??= this.db.prepare(
+      `INSERT INTO spec_vectors (id, model, dims, vector) VALUES (?, ?, ?, ?)
+       ON CONFLICT (id, model) DO UPDATE SET dims = excluded.dims, vector = excluded.vector`,
+    );
+    this.upsertVectorStatement.run(id, model, vector.length, serializeVector(vector));
+  }
+
+  /** Whether this corpus has at least one embedding for the given model. */
+  hasVectors(model: string): boolean {
+    const row = this.db.prepare(`SELECT 1 FROM spec_vectors WHERE model = ? LIMIT 1`).get(model);
+    return row !== undefined;
+  }
+
+  /** How many specs have an embedding for the given model. */
+  vectorCount(model: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM spec_vectors v JOIN specs s ON s.id = v.id WHERE v.model = ?`,
+      )
+      .get(model) as Row | undefined;
+    return row ? Number(row.n ?? 0) : 0;
+  }
+
+  /** See the manual repository's idsWithVectors — same purpose, specs' corpus. */
+  idsWithVectors(model: string): Set<string> {
+    const rows = this.db
+      .prepare(`SELECT v.id FROM spec_vectors v JOIN specs s ON s.id = v.id WHERE v.model = ?`)
+      .all(model) as Row[];
+    return new Set(rows.map((row) => text(row.id)));
+  }
+
+  /** All vectors for one model — see the manual repository's listVectors. */
+  listVectors(model: string): Array<{ id: string; vector: Float32Array }> {
+    const rows = this.db.prepare(`SELECT id, dims, vector FROM spec_vectors WHERE model = ?`).all(model) as Row[];
+    return rows
+      .map((row) => ({
+        id: text(row.id),
+        dims: Number(row.dims ?? 0),
+        vector: deserializeVector(row.vector as Uint8Array),
+      }))
+      .filter((entry) => entry.vector.length === entry.dims)
+      .map(({ id, vector }) => ({ id, vector }));
   }
 
   search(matchExpression: string, limit: number): SpecHit[] {

@@ -15,6 +15,9 @@ import { harnessPaths } from '../../cli/cakephp/project.js';
 import { versionFromString } from '../../cli/cakephp/version.js';
 import { HarnessError, commandHint } from '../../errors.js';
 import type { HarnessConfig } from '../../generators/config-generator/schema.js';
+import { embeddingsNotReadyError } from '../embeddings/hybrid.js';
+import { createTransformersEmbeddingProvider } from '../embeddings/transformers-provider.js';
+import type { EmbeddingProvider } from '../embeddings/provider.js';
 import { ManualRepository } from './repository.js';
 
 export interface ResolvedCorpus {
@@ -25,6 +28,22 @@ export interface ResolvedCorpus {
   /** Project version for display, e.g. "5.4". */
   projectVersion: string;
   documentCount: number;
+  /** `index.searchStrategy` from config — pass straight through to searchManuals. */
+  searchStrategy: 'bm25' | 'hybrid';
+  /**
+   * The provider `searchManuals` needs under `hybrid`, or `undefined` under
+   * `bm25`.
+   *
+   * Resolved on demand rather than eagerly in `openCorpus`, because opening the
+   * corpus is also how `get_cakephp_manual` and `doctor` reach it — and neither
+   * needs a single embedding to do its job. Gating them on embeddings made a
+   * perfectly good bm25 index look broken and left an agent unable to read a
+   * document it already had the id for.
+   *
+   * @throws HarnessError when the strategy is `hybrid` and this corpus is not
+   * fully embedded for the configured model.
+   */
+  requireEmbeddings(): EmbeddingProvider | undefined;
   close(): void;
 }
 
@@ -94,12 +113,34 @@ export async function openCorpus(options: OpenCorpusOptions): Promise<ResolvedCo
     );
   }
 
+  const searchStrategy = options.config.index.searchStrategy;
+  const embeddingModel = options.config.index.embeddingModel;
+
   return {
     repository,
     docsLine,
     lang,
     projectVersion,
     documentCount,
+    searchStrategy,
+    requireEmbeddings: () => {
+      if (searchStrategy !== 'hybrid') {
+        return undefined;
+      }
+
+      const embedded = repository.vectorCount(docsLine, lang, embeddingModel);
+      if (embedded < documentCount) {
+        throw embeddingsNotReadyError({
+          what: `cakephp-${docsLine}`,
+          model: embeddingModel,
+          embedded,
+          total: documentCount,
+          command: 'cakephp-harness manuals update',
+        });
+      }
+
+      return createTransformersEmbeddingProvider(embeddingModel);
+    },
     close: () => repository.close(),
   };
 }

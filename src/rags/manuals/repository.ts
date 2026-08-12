@@ -10,8 +10,9 @@
  */
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
+import { deserializeVector, serializeVector } from '../embeddings/provider.js';
 import type { ParsedChunk } from './parser.js';
 
 /** Bumping this rebuilds the index, which is a derived cache and safe to drop. */
@@ -33,6 +34,12 @@ export interface StoredDocument {
 }
 
 export interface SearchHit extends StoredDocument {
+  /**
+   * bm25's own convention: negative, and *lower* (more negative) is better.
+   * Hybrid results are the opposite — a reciprocal-rank-fusion score where
+   * *higher* is better. Compare scores only within one search call, never
+   * across strategies.
+   */
   score: number;
   snippet: string;
 }
@@ -76,6 +83,9 @@ function toDocument(row: Row): StoredDocument {
 }
 
 export class ManualRepository {
+  /** Prepared once on first use — see `upsertVector`. */
+  private upsertVectorStatement?: StatementSync;
+
   private constructor(private readonly db: DatabaseSync) {}
 
   static open(indexFile: string): ManualRepository {
@@ -110,6 +120,7 @@ export class ManualRepository {
       this.db.exec(`DROP TABLE IF EXISTS documents_fts;`);
       this.db.exec(`DROP TABLE IF EXISTS documents;`);
       this.db.exec(`DROP TABLE IF EXISTS manual_versions;`);
+      this.db.exec(`DROP TABLE IF EXISTS document_vectors;`);
     }
 
     this.db.exec(`
@@ -164,6 +175,18 @@ export class ManualRepository {
         indexed_at     TEXT,
         document_count INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (doc_line, lang)
+      );
+
+      -- Embeddings for hybrid search. Keyed by (id, model) rather than a column
+      -- on 'documents' so switching embedding models never mixes vectors from
+      -- two different models under one id, and an old model's vectors are just
+      -- unused rows rather than something that needs an eager migration.
+      CREATE TABLE IF NOT EXISTS document_vectors (
+        id     TEXT NOT NULL,
+        model  TEXT NOT NULL,
+        dims   INTEGER NOT NULL,
+        vector BLOB NOT NULL,
+        PRIMARY KEY (id, model)
       );
     `);
 
@@ -243,12 +266,26 @@ export class ManualRepository {
 
   deleteByIds(ids: readonly string[]): void {
     const statement = this.db.prepare(`DELETE FROM documents WHERE id = ?`);
+    const deleteVectors = this.db.prepare(`DELETE FROM document_vectors WHERE id = ?`);
     for (const id of ids) {
       statement.run(id);
+      deleteVectors.run(id);
     }
   }
 
   deleteCorpus(docsLine: string, lang?: string): number {
+    // Vectors have no doc_line/lang of their own, so delete by the ids that
+    // belong to this corpus before the documents themselves are gone.
+    const ids = (
+      lang
+        ? this.db.prepare(`SELECT id FROM documents WHERE doc_line = ? AND lang = ?`).all(docsLine, lang)
+        : this.db.prepare(`SELECT id FROM documents WHERE doc_line = ?`).all(docsLine)
+    ) as Row[];
+    const deleteVectors = this.db.prepare(`DELETE FROM document_vectors WHERE id = ?`);
+    for (const row of ids) {
+      deleteVectors.run(text(row.id));
+    }
+
     const result = lang
       ? this.db.prepare(`DELETE FROM documents WHERE doc_line = ? AND lang = ?`).run(docsLine, lang)
       : this.db.prepare(`DELETE FROM documents WHERE doc_line = ?`).run(docsLine);
@@ -272,6 +309,94 @@ export class ManualRepository {
   getDocument(id: string): StoredDocument | undefined {
     const row = this.db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) as Row | undefined;
     return row ? toDocument(row) : undefined;
+  }
+
+  /**
+   * Stores (or replaces) a chunk's embedding for one model.
+   *
+   * The statement is prepared once and reused: this runs once per chunk across
+   * a whole corpus, so re-preparing it every call is pure overhead.
+   */
+  upsertVector(id: string, model: string, vector: Float32Array): void {
+    this.upsertVectorStatement ??= this.db.prepare(
+      `INSERT INTO document_vectors (id, model, dims, vector) VALUES (?, ?, ?, ?)
+       ON CONFLICT (id, model) DO UPDATE SET dims = excluded.dims, vector = excluded.vector`,
+    );
+    this.upsertVectorStatement.run(id, model, vector.length, serializeVector(vector));
+  }
+
+  /** Whether this corpus has at least one embedding for the given model. */
+  hasVectors(docsLine: string, lang: string, model: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT 1 FROM document_vectors v
+           JOIN documents d ON d.id = v.id
+          WHERE v.model = ? AND d.doc_line = ? AND d.lang = ?
+          LIMIT 1`,
+      )
+      .get(model, docsLine, lang);
+    return row !== undefined;
+  }
+
+  /**
+   * Ids in this corpus that already have an embedding for the given model.
+   *
+   * This is what makes embedding resumable, and what makes opting into hybrid
+   * search on an already-indexed corpus work at all: content hashes alone say
+   * a chunk is unchanged, which is true, but says nothing about whether a
+   * vector for it exists yet.
+   */
+  idsWithVectors(docsLine: string, lang: string, model: string): Set<string> {
+    const rows = this.db
+      .prepare(
+        `SELECT v.id FROM document_vectors v
+           JOIN documents d ON d.id = v.id
+          WHERE v.model = ? AND d.doc_line = ? AND d.lang = ?`,
+      )
+      .all(model, docsLine, lang) as Row[];
+
+    return new Set(rows.map((row) => text(row.id)));
+  }
+
+  /** How many of this corpus's documents have an embedding for the given model. */
+  vectorCount(docsLine: string, lang: string, model: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM document_vectors v
+           JOIN documents d ON d.id = v.id
+          WHERE v.model = ? AND d.doc_line = ? AND d.lang = ?`,
+      )
+      .get(model, docsLine, lang) as Row | undefined;
+    return row ? Number(row.n ?? 0) : 0;
+  }
+
+  /**
+   * All vectors for one corpus and model, for a brute-force similarity scan.
+   *
+   * Corpora here run in the low thousands of documents, so a linear scan in
+   * JS at query time is fast enough that a dedicated ANN index would be
+   * solving a problem this tool does not have.
+   */
+  listVectors(docsLine: string, lang: string, model: string): Array<{ id: string; vector: Float32Array }> {
+    const rows = this.db
+      .prepare(
+        `SELECT v.id, v.dims, v.vector FROM document_vectors v
+           JOIN documents d ON d.id = v.id
+          WHERE v.model = ? AND d.doc_line = ? AND d.lang = ?`,
+      )
+      .all(model, docsLine, lang) as Row[];
+
+    return rows
+      .map((row) => ({
+        id: text(row.id),
+        dims: Number(row.dims ?? 0),
+        vector: deserializeVector(row.vector as Uint8Array),
+      }))
+      // `dims` is stored next to the blob precisely so a truncated or otherwise
+      // corrupt row can be recognised here instead of being scored as if it
+      // were a real vector.
+      .filter((entry) => entry.vector.length === entry.dims)
+      .map(({ id, vector }) => ({ id, vector }));
   }
 
   /**

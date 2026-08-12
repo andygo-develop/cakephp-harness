@@ -10,8 +10,56 @@ import path from 'node:path';
 import { harnessPaths } from '../cli/cakephp/project.js';
 import { ensureConfig, resetConfigCache } from '../generators/config-generator/config.js';
 import { buildVersion } from '../cli/cakephp/version.js';
+import type { EmbeddingProvider } from '../rags/embeddings/provider.js';
 import { indexManuals } from '../rags/manuals/indexer.js';
 import { ManualRepository } from '../rags/manuals/repository.js';
+
+/**
+ * A deterministic, dependency-free, offline stand-in for a real embedding
+ * model — used everywhere hybrid search is tested. Never imports or exercises
+ * the real `@huggingface/transformers` provider, which needs a network-fetched
+ * model and is out of scope for "fully offline by design" tests (see
+ * `src/rags/embeddings/transformers-provider.ts`).
+ *
+ * Vectors are character-bigram hash counts, normalised to unit length. That is
+ * enough to give texts sharing vocabulary a higher cosine similarity than
+ * texts that share none — sufficient to test storage, ranking and blending
+ * logic — without claiming to model actual semantics the way a real
+ * sentence-embedding model would.
+ */
+export function makeFakeEmbeddingProvider(model = 'fake-test-model', dims = 32): EmbeddingProvider {
+  const embedOne = (text: string): Float32Array => {
+    const vector = new Float32Array(dims);
+    const normalized = text.toLowerCase();
+
+    for (let i = 0; i < normalized.length - 1; i += 1) {
+      const gram = normalized.slice(i, i + 2);
+      let hash = 0;
+      for (let j = 0; j < gram.length; j += 1) {
+        hash = (hash * 31 + gram.charCodeAt(j)) >>> 0;
+      }
+      vector[hash % dims] += 1;
+    }
+
+    let norm = 0;
+    for (const value of vector) {
+      norm += value * value;
+    }
+    norm = Math.sqrt(norm) || 1;
+    for (let i = 0; i < dims; i += 1) {
+      vector[i] /= norm;
+    }
+
+    return vector;
+  };
+
+  return {
+    model,
+    async embed(texts: readonly string[]): Promise<Float32Array[]> {
+      return texts.map(embedOne);
+    },
+  };
+}
 
 const createdDirs: string[] = [];
 
@@ -207,6 +255,8 @@ export async function makeIndexedProject(
     lockVersion?: string;
     versions?: string[];
     docs?: Record<string, string>;
+    /** Also embeds every chunk — pass makeFakeEmbeddingProvider() for hybrid tests. */
+    embeddings?: EmbeddingProvider;
   } = {},
 ): Promise<IndexedProject> {
   const constraint = options.constraint ?? '^5.4';
@@ -234,6 +284,7 @@ export async function makeIndexedProject(
         docsLine: line,
         lang: 'en',
         commit: `fixture${line}`,
+        embeddings: options.embeddings,
       });
     }
   } finally {

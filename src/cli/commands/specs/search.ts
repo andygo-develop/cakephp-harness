@@ -17,10 +17,24 @@ export async function runSpecsSearch(
   options: SpecsSearchOptions = {},
 ): Promise<SpecSearchOutcome> {
   const { config, project } = await loadContext(options.cwd);
-  const corpus = await openSpecCorpus({ root: project.root, enabled: config.specs.enabled });
+  const corpus = await openSpecCorpus({
+    root: project.root,
+    enabled: config.specs.enabled,
+    // Spelled out per branch because `embeddingModel` is only meaningful — and
+    // only required — under "hybrid"; see SpecCorpusStrategy.
+    ...(config.index.searchStrategy === 'hybrid'
+      ? { searchStrategy: 'hybrid' as const, embeddingModel: config.index.embeddingModel }
+      : { searchStrategy: 'bm25' as const }),
+  });
 
   try {
-    return searchSpecs({ repository: corpus.repository, query, limit: options.limit ?? 5 });
+    return await searchSpecs({
+      repository: corpus.repository,
+      query,
+      limit: options.limit ?? 5,
+      strategy: corpus.searchStrategy,
+      embeddings: corpus.requireEmbeddings(),
+    });
   } finally {
     corpus.close();
   }
@@ -37,7 +51,10 @@ export async function specsSearchCommand(
     return;
   }
 
-  logger.debug(`Matched using strategy: ${outcome.strategy} (terms: ${outcome.terms.join(', ')})`);
+  const strategy = outcome.lexicalStrategy
+    ? `${outcome.strategy} (lexical: ${outcome.lexicalStrategy})`
+    : outcome.strategy;
+  logger.debug(`Matched using strategy: ${strategy} (terms: ${outcome.terms.join(', ')})`);
   logger.print();
 
   for (const [position, hit] of outcome.hits.entries()) {

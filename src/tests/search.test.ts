@@ -57,69 +57,69 @@ describe('search', () => {
   const search = (query: string, limit = 5) =>
     searchManuals({ repository, docsLine: '5.x', lang: 'en', query, limit });
 
-  it('finds documents for a natural language query', () => {
-    const { hits } = search('middleware queue');
+  it('finds documents for a natural language query', async () => {
+    const { hits } = await search('middleware queue');
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0]!.title).toBe('Middleware');
   });
 
-  it('finds an exact CakePHP class name', () => {
-    const { hits } = search('Cake\\ORM\\Table');
+  it('finds an exact CakePHP class name', async () => {
+    const { hits } = await search('Cake\\ORM\\Table');
     expect(hits.length).toBeGreaterThan(0);
     expect(hits.map((hit) => hit.title)).toContain('Table Objects');
   });
 
-  it('finds a method name written as a call', () => {
-    const { hits } = search('patchEntity()');
+  it('finds a method name written as a call', async () => {
+    const { hits } = await search('patchEntity()');
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0]!.title).toBe('Table Objects');
   });
 
-  it('does not throw on queries full of FTS5 operator characters', () => {
+  it('does not throw on queries full of FTS5 operator characters', async () => {
     for (const query of ['find()', '$this->Articles', 'a AND (b OR c)', 'Cake\\ORM\\Query\\SelectQuery', '"']) {
-      expect(() => search(query)).not.toThrow();
+      await expect(search(query)).resolves.not.toThrow();
     }
   });
 
-  it('ranks a title match above an incidental mention', () => {
-    const { hits } = search('middleware');
+  it('ranks a title match above an incidental mention', async () => {
+    const { hits } = await search('middleware');
     expect(hits[0]!.title).toBe('Middleware');
   });
 
-  it('returns scores in ascending bm25 order (best first)', () => {
-    const { hits } = search('middleware');
+  it('returns scores in ascending bm25 order (best first)', async () => {
+    const { hits } = await search('middleware');
     const scores = hits.map((hit) => hit.score);
     expect([...scores].sort((a, b) => a - b)).toEqual(scores);
   });
 
-  it('respects the limit', () => {
-    expect(search('the', 2).hits.length).toBeLessThanOrEqual(2);
+  it('respects the limit', async () => {
+    expect((await search('the', 2)).hits.length).toBeLessThanOrEqual(2);
   });
 
-  it('widens from all-terms to any-term when nothing matches everything', () => {
-    const strict = search('middleware nonexistentterm');
+  it('widens from all-terms to any-term when nothing matches everything', async () => {
+    const strict = await search('middleware nonexistentterm');
     expect(strict.strategy).toBe('any-term');
     expect(strict.hits.length).toBeGreaterThan(0);
   });
 
-  it('falls back to prefix matching for a partial word', () => {
-    const outcome = search('middlewa');
+  it('falls back to prefix matching for a partial word', async () => {
+    const outcome = await search('middlewa');
     expect(outcome.strategy).toBe('prefix');
     expect(outcome.hits.length).toBeGreaterThan(0);
   });
 
-  it('reports no results for a query that matches nothing', () => {
-    const outcome = search('zzzznotpresentanywhere');
+  it('reports no results for a query that matches nothing', async () => {
+    const outcome = await search('zzzznotpresentanywhere');
     expect(outcome.hits).toEqual([]);
     expect(outcome.strategy).toBe('none');
   });
 
-  it('returns an empty result for an unusable query rather than throwing', () => {
-    expect(search('!!!').hits).toEqual([]);
+  it('returns an empty result for an unusable query rather than throwing', async () => {
+    expect((await search('!!!')).hits).toEqual([]);
   });
 
-  it('includes a snippet and full metadata on each hit', () => {
-    const [hit] = search('middleware queue').hits;
+  it('includes a snippet and full metadata on each hit', async () => {
+    const [hit] = (await search('middleware queue')).hits;
     expect(hit).toMatchObject({
       docsLine: '5.x',
       lang: 'en',
@@ -140,7 +140,7 @@ describe('version isolation', () => {
       expect(repository.countDocuments('5.x', 'en')).toBeGreaterThan(0);
       expect(repository.countDocuments('4.x', 'en')).toBeGreaterThan(0);
 
-      const { hits } = searchManuals({
+      const { hits } = await searchManuals({
         repository,
         docsLine: '5.x',
         lang: 'en',
@@ -261,22 +261,22 @@ describe('incremental indexing', () => {
       );
     const reindex = (repository: ManualRepository) =>
       indexManuals({ repository, manualDir: paths.manualDir('5.x'), docsLine: '5.x', lang: 'en' });
-    const find = (repository: ManualRepository, query: string) =>
-      searchManuals({ repository, docsLine: '5.x', lang: 'en', query, limit: 5 }).hits;
+    const find = async (repository: ManualRepository, query: string) =>
+      (await searchManuals({ repository, docsLine: '5.x', lang: 'en', query, limit: 5 })).hits;
 
     const repository = ManualRepository.open(paths.indexFile);
     try {
       await write('Contains originaluniquetoken here.');
       await reindex(repository);
-      expect(find(repository, 'originaluniquetoken')).toHaveLength(1);
+      expect(await find(repository, 'originaluniquetoken')).toHaveLength(1);
 
       await write('Contains replacementuniquetoken here.');
       await reindex(repository);
 
       // The new text is searchable...
-      expect(find(repository, 'replacementuniquetoken')).toHaveLength(1);
+      expect(await find(repository, 'replacementuniquetoken')).toHaveLength(1);
       // ...and the superseded text is genuinely gone, not merely outranked.
-      expect(find(repository, 'originaluniquetoken')).toHaveLength(0);
+      expect(await find(repository, 'originaluniquetoken')).toHaveLength(0);
     } finally {
       repository.close();
     }

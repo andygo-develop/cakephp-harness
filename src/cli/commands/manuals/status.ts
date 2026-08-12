@@ -25,6 +25,9 @@ export interface ManualStatus {
   documentCount: number;
   indexedCommit?: string;
   indexCurrent: boolean;
+  searchStrategy: 'bm25' | 'hybrid';
+  /** Chunks with an embedding for the configured model — only meaningful for hybrid. */
+  embeddedCount: number;
 }
 
 async function exists(target: string): Promise<boolean> {
@@ -45,12 +48,16 @@ export async function collectStatus(options: StatusCommandOptions = {}): Promise
 
   let documentCount = 0;
   let indexedCommit: string | undefined;
+  let embeddedCount = 0;
 
   if (await exists(paths.indexFile)) {
     const repository = ManualRepository.open(paths.indexFile);
     try {
       documentCount = repository.countDocuments(docsLine, lang);
       indexedCommit = repository.getManualVersion(docsLine, lang)?.commit;
+      if (config.index.searchStrategy === 'hybrid') {
+        embeddedCount = repository.vectorCount(docsLine, lang, config.index.embeddingModel);
+      }
     } finally {
       repository.close();
     }
@@ -68,6 +75,8 @@ export async function collectStatus(options: StatusCommandOptions = {}): Promise
     documentCount,
     indexedCommit,
     indexCurrent: Boolean(meta && indexedCommit && meta.commit === indexedCommit && documentCount > 0),
+    searchStrategy: config.index.searchStrategy,
+    embeddedCount,
   };
 }
 
@@ -98,6 +107,16 @@ export async function statusCommand(options: StatusCommandOptions = {}): Promise
     `Index:            ${status.indexed ? `${status.documentCount} documents` : 'empty'}` +
       (status.indexed ? ` (commit ${status.indexedCommit?.slice(0, 7) ?? 'unknown'})` : ''),
   );
+
+  if (status.searchStrategy === 'hybrid') {
+    const ready = status.embeddedCount >= status.documentCount && status.documentCount > 0;
+    logger.print(
+      `Search strategy:  hybrid — ${status.embeddedCount}/${status.documentCount} documents embedded` +
+        (ready ? '' : ' (run manuals update to finish)'),
+    );
+  } else {
+    logger.print('Search strategy:  bm25');
+  }
   logger.print();
 
   if (status.indexCurrent) {

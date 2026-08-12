@@ -21,7 +21,7 @@ describe('configuration', () => {
       configVersion: CURRENT_CONFIG_VERSION,
       cakephp: { version: '5.4', exactVersion: '5.4.2', docsLine: '5.x' },
       manuals: { source: 'official', language: 'en' },
-      index: { engine: 'sqlite', search: 'bm25' },
+      index: { engine: 'sqlite', searchStrategy: 'bm25' },
       mcp: { transport: 'stdio' },
     });
   });

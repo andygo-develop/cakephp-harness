@@ -11,6 +11,16 @@ import { TARGET_IDS } from '../targets/types.js';
 
 export const CURRENT_CONFIG_VERSION = 1;
 
+/**
+ * Default local embedding model for hybrid search.
+ *
+ * A small sentence-embedding model runnable fully offline via a WASM/ONNX
+ * pipeline (no server, no API key) — see `src/rags/embeddings/`. Only loaded
+ * (and only ever downloaded) when `index.searchStrategy` is actually `hybrid`;
+ * the default `bm25` strategy never touches it.
+ */
+export const DEFAULT_EMBEDDING_MODEL = 'Xenova/all-MiniLM-L6-v2';
+
 export const configSchema = z.object({
   configVersion: z.number().int().positive(),
   cakephp: z.object({
@@ -29,7 +39,16 @@ export const configSchema = z.object({
   }),
   index: z.object({
     engine: z.literal('sqlite').default('sqlite'),
-    search: z.literal('bm25').default('bm25'),
+    /**
+     * `bm25` — lexical full-text search only (default, no extra dependency).
+     * `hybrid` — blends bm25 with local semantic embeddings (see
+     * `embeddingModel` below), combined by reciprocal rank fusion. Opting in
+     * requires reindexing (`manuals update` / `specs index`) so vectors exist
+     * to search against.
+     */
+    searchStrategy: z.enum(['bm25', 'hybrid']).default('bm25'),
+    /** Local embedding model used when searchStrategy is "hybrid". */
+    embeddingModel: z.string().default(DEFAULT_EMBEDDING_MODEL),
   }),
   mcp: z.object({
     transport: z.literal('stdio').default('stdio'),

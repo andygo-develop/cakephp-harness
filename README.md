@@ -477,14 +477,87 @@ pulls the branch tarball once and extracts only `docs/<lang>/**/*.md`.
 the unit a developer actually wants back, and whole pages rank badly and blow up
 context. Each chunk is content-hashed, so re-indexing only touches what changed.
 
-**Search** is BM25 via SQLite FTS5, with title and heading weighted above body
-text. Queries are tokenised and re-quoted before they reach FTS5, so
+**Search** is BM25 via SQLite FTS5 by default, with title and heading weighted
+above body text. Queries are tokenised and re-quoted before they reach FTS5, so
 `Cake\ORM\Table`, `find()` and `$this->Articles` work rather than throwing
 syntax errors. The search widens in stages: all terms → any term → prefix.
 
+**Hybrid search** *(optional)* blends that BM25 ranking with semantic
+similarity from local embeddings, combined by reciprocal rank fusion — a query
+phrased nothing like the manual's own wording (`"how do I avoid mass
+assignment vulnerabilities"`) can still surface the right section. See
+[Hybrid search](#hybrid-search-optional) below.
+
 **Storage** is behind a repository interface so another backend can be added
-later. Hybrid search (BM25 + embeddings + reranking) is deliberately *not*
-implemented until there is evidence it is needed.
+later.
+
+## Hybrid search (optional)
+
+By default, search is BM25 only — lexical, offline, no extra dependency. Set
+`index.searchStrategy` to `"hybrid"` in `.cakephp-harness/config.json` to also
+rank by semantic similarity from a local embedding model, blended with BM25 by
+[reciprocal rank fusion](https://en.wikipedia.org/wiki/Learning_to_rank#Ranking_SVM):
+
+```json
+"index": {
+  "searchStrategy": "hybrid",
+  "embeddingModel": "Xenova/all-MiniLM-L6-v2"
+}
+```
+
+Then reindex — hybrid search needs embeddings to search *against*, not just
+the FTS5 index:
+
+```bash
+cakephp-harness manuals update
+cakephp-harness specs index
+```
+
+This works on an index you already have: nothing needs to change on disk for
+the embeddings to be filled in, and neither command re-downloads or re-parses
+anything it does not have to. It is also resumable — if the run is interrupted,
+everything embedded so far is kept and the next run picks up exactly what is
+still missing.
+
+`manuals status` reports readiness (`1058/1058 documents embedded`), and
+`manuals search` / `search_cakephp_manual` refuse to run hybrid search with a
+message telling you to reindex, rather than silently falling back to bm25,
+unless *every* document in the corpus has an embedding for the configured
+model. Reading a document by id (`get_cakephp_manual`) and `doctor` never
+require embeddings, so neither is affected while a corpus is still filling in.
+
+Why bother: BM25 only ever matches vocabulary that is actually in the query.
+A query phrased in the developer's own words — `"how do I avoid mass
+assignment vulnerabilities"` — has almost no token overlap with the manual's
+own heading, *Mass Assignment*, but hybrid search still ranks it first,
+because the embeddings capture that they mean the same thing.
+
+**What's actually running:** a small sentence-embedding model
+(`Xenova/all-MiniLM-L6-v2` by default) via
+[`@huggingface/transformers`](https://github.com/huggingface/transformers.js) —
+transformers.js, a local WASM/ONNX runtime. No API key, no server, no
+outbound calls per query. The model downloads once on first use
+(a few tens of MB), reporting progress as it goes, and is cached after that.
+
+**Trade-offs worth knowing before you opt in:**
+
+- It is the one path in this package that is not "no native modules": in
+  Node, transformers.js runs its ONNX graph through `onnxruntime-node`, a
+  small **prebuilt** (not compiled) native addon. The default `bm25` strategy
+  is entirely unaffected — this only loads if `searchStrategy` is `hybrid`.
+- `@huggingface/transformers` is listed as an `optionalDependencies` entry
+  specifically so a `bm25`-only install never has to carry it. It pulls in
+  `onnxruntime-node` and `sharp` (image handling the text-embedding path here
+  never uses), both of which currently have open, unpatched high-severity
+  advisories in their dependency chains at the time of writing — check
+  `npm audit` before deciding whether that is acceptable for your project.
+- Indexing a full manual corpus (~1000 chunks) takes tens of seconds longer
+  than bm25-only, since every added or changed chunk needs an embedding. A
+  chunk that is unchanged *and* already has a vector for the configured model
+  is never re-embedded.
+- Similarity is a brute-force cosine scan over stored vectors at query time —
+  fine at the corpus sizes this tool deals with (low thousands of documents),
+  deliberately not a dedicated ANN index for a problem this size does not have.
 
 ## Security
 
@@ -518,7 +591,7 @@ await registerTargetServer(root, TARGETS.cursor, 'cakephp-docs');
 ```bash
 npm install
 npm run build
-npm test          # 264 tests, fully offline
+npm test          # fully offline (hybrid search is tested against a fake embedding provider)
 npm run typecheck
 ```
 
