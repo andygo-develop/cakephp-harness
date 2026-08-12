@@ -30,7 +30,7 @@ export interface TemplateInstallResult {
   skipped: string[];
 }
 
-interface Manifest {
+export interface Manifest {
   templateSet: string;
   installedAt: string;
   files: Record<string, string>;
@@ -38,6 +38,38 @@ interface Manifest {
 
 export function hashContent(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex').slice(0, 40);
+}
+
+/** Reads a manifest, treating "missing" and "corrupt" alike as "not recorded". */
+export async function readManifest(manifestFile: string): Promise<Manifest | undefined> {
+  try {
+    return JSON.parse(await readFile(manifestFile, 'utf8')) as Manifest;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Writes a manifest, merging into whatever is already recorded.
+ *
+ * A target's files are written by several passes (instructions, roles) that
+ * share one manifest, so a pass must add its own entries without forgetting the
+ * others — otherwise the next run would read a file it wrote as a local edit.
+ */
+export async function writeManifest(
+  manifestFile: string,
+  templateSet: string,
+  files: Record<string, string>,
+): Promise<void> {
+  const previous = await readManifest(manifestFile);
+  const manifest: Manifest = {
+    templateSet,
+    installedAt: new Date().toISOString(),
+    files: { ...(previous?.files ?? {}), ...files },
+  };
+
+  await mkdir(path.dirname(manifestFile), { recursive: true });
+  await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
 
 /**
@@ -98,6 +130,26 @@ export function render(content: string, replacements: Record<string, string> = {
   );
 }
 
+/** A template rewritten for one target: where it lands, and what it says. */
+export interface TemplateOutput {
+  /** Path relative to `targetDir`. */
+  path: string;
+  content: string;
+}
+
+/**
+ * Rewrites a template for a particular coding agent.
+ *
+ * Runs on the *raw* template, before `{{TOKEN}}` substitution, so a transform
+ * can rewrite the placeholders themselves — non-Claude tools expose MCP tools
+ * under plain names rather than `mcp__<server>__<tool>`. Returning `undefined`
+ * drops the template for this target.
+ */
+export type TemplateTransform = (
+  relativePath: string,
+  content: string,
+) => TemplateOutput | undefined;
+
 export interface InstallTemplateSetOptions {
   /** Directory holding the templates, inside the package. */
   sourceDir: string;
@@ -111,6 +163,8 @@ export interface InstallTemplateSetOptions {
   replacements?: Record<string, string>;
   /** Only install these template-relative paths (defaults to all). */
   only?: readonly string[];
+  /** Rewrites each template's destination and content for one target. */
+  transform?: TemplateTransform;
   /** Overwrite locally modified files. */
   force?: boolean;
 }
@@ -122,12 +176,7 @@ export async function installTemplateSet(
   const all = await listTemplateFiles(options.sourceDir);
   const templates = options.only ? all.filter((file) => options.only!.includes(file)) : all;
 
-  let manifest: Manifest | undefined;
-  try {
-    manifest = JSON.parse(await readFile(manifestFile, 'utf8')) as Manifest;
-  } catch {
-    manifest = undefined;
-  }
+  const manifest = await readManifest(manifestFile);
 
   const result: TemplateInstallResult = {
     targetDir: options.targetDir,
@@ -136,10 +185,24 @@ export async function installTemplateSet(
     unchanged: [],
     skipped: [],
   };
-  const nextFiles: Record<string, string> = { ...(manifest?.files ?? {}) };
+  const nextFiles: Record<string, string> = {};
 
-  for (const relative of templates) {
-    const content = render(await readTemplate(options.sourceDir, relative), options.replacements);
+  for (const source of templates) {
+    const raw = await readTemplate(options.sourceDir, source);
+    // Not `?? default`: a transform returning undefined means "drop this
+    // template", and `??` would quietly turn that into "install it unchanged".
+    const rewritten = options.transform
+      ? options.transform(source, raw)
+      : { path: source, content: raw };
+
+    if (!rewritten) {
+      continue;
+    }
+
+    // Everything downstream is keyed by where the file actually lands, so a
+    // renamed template is tracked as the file on disk rather than its origin.
+    const relative = rewritten.path;
+    const content = render(rewritten.content, options.replacements);
     const templateHash = hashContent(content);
     const target = path.join(options.targetDir, relative);
 
@@ -182,14 +245,7 @@ export async function installTemplateSet(
     nextFiles[relative] = templateHash;
   }
 
-  const nextManifest: Manifest = {
-    templateSet: options.templateSet,
-    installedAt: new Date().toISOString(),
-    files: nextFiles,
-  };
-
-  await mkdir(path.dirname(manifestFile), { recursive: true });
-  await writeFile(manifestFile, `${JSON.stringify(nextManifest, null, 2)}\n`, 'utf8');
+  await writeManifest(manifestFile, options.templateSet, nextFiles);
 
   return result;
 }

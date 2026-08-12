@@ -1,16 +1,21 @@
 /**
- * `cakephp-harness agent update` — refresh the installed agent definition from
+ * `cakephp-harness agent update` — refresh the installed role definitions from
  * the templates bundled with the current version of the package.
  */
 import { logger } from '../../../logger.js';
 import { reportAgentResult, runAgentInstall, type AgentCommandOptions } from './install.js';
 
 export async function agentUpdateCommand(options: AgentCommandOptions = {}): Promise<void> {
-  const result = await runAgentInstall(options);
-  reportAgentResult(result, 'Updated');
+  const outcomes = await runAgentInstall(options);
+  reportAgentResult(outcomes, 'Updated');
 
-  if (result.added.length + result.updated.length > 0) {
+  const changed = outcomes.flatMap((outcome) =>
+    outcome.part.files.filter((file) => file.status === 'added' || file.status === 'updated'),
+  );
+
+  if (changed.length > 0) {
+    const labels = outcomes.map((outcome) => outcome.target.label).join(', ');
     logger.print();
-    logger.print('Restart Claude Code to pick up the updated agent.');
+    logger.print(`Restart ${labels} to pick up the updated roles.`);
   }
 }

@@ -298,7 +298,12 @@ describe('setup', () => {
     );
 
     const mcpConfig = JSON.parse(await readFile(path.join(root, '.mcp.json'), 'utf8'));
-    expect(mcpConfig.mcpServers['cakephp-docs'].args).toEqual(['-y', 'cakephp-harness', 'mcp', 'start']);
+    expect(mcpConfig.mcpServers['cakephp-docs'].args).toEqual([
+      '-y',
+      '@andygo.dev/cakephp-harness',
+      'mcp',
+      'start',
+    ]);
   });
 
   it('does not write .mcp.json when the prompt is declined', async () => {

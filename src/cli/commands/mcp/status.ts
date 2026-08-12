@@ -1,10 +1,13 @@
 /**
  * `cakephp-harness mcp status` — is the server registered, and can it answer?
+ *
+ * Registration is per coding agent, so the answer is per coding agent too: a
+ * project set up for Claude Code and Cursor can easily be registered with one
+ * and not the other, and a single yes/no would hide exactly that.
  */
-import path from 'node:path';
-
-import { inspectRegistration } from '../../../mcp/claude-code.js';
 import { logger } from '../../../logger.js';
+import { inspectRegistrations } from '../../../targets/mcp.js';
+import { TARGETS } from '../../../targets/registry.js';
 import { loadContext } from '../../context.js';
 import { collectStatus } from '../manuals/status.js';
 
@@ -15,14 +18,23 @@ export interface McpStatusOptions {
 
 export async function mcpStatusCommand(options: McpStatusOptions = {}): Promise<void> {
   const { config, project } = await loadContext(options.cwd);
-  const registration = await inspectRegistration(project.root, config.mcp.serverName);
+  const registrations = await inspectRegistrations(
+    project.root,
+    config.targets,
+    config.mcp.serverName,
+  );
   const manuals = await collectStatus({ cwd: options.cwd });
 
   const report = {
     serverName: config.mcp.serverName,
     transport: config.mcp.transport,
-    registeredWithClaudeCode: registration.registered,
-    configFile: registration.configFile,
+    targets: registrations.map((state) => ({
+      target: state.target,
+      label: state.label,
+      registered: state.registered,
+      current: state.current,
+      configFile: state.relativeFile,
+    })),
     documentationReady: manuals.indexed,
     documentCount: manuals.documentCount,
     version: manuals.docsLine,
@@ -39,18 +51,24 @@ export async function mcpStatusCommand(options: McpStatusOptions = {}): Promise<
   logger.print(`Documentation:    cakephp-${report.version}`);
   logger.print();
 
-  if (registration.registered) {
-    const relative = path.relative(process.cwd(), registration.configFile) || registration.configFile;
-    logger.success(`Registered with Claude Code in ${relative}`);
-    if (!registration.current) {
-      logger.info('The entry differs from the default — assuming this is intentional.');
+  for (const state of registrations) {
+    if (state.registered) {
+      logger.success(`Registered with ${state.label} in ${state.relativeFile}`);
+      if (!state.current) {
+        logger.info('The entry differs from the default — assuming this is intentional.');
+      }
+    } else {
+      logger.warn(`Not registered with ${state.label}`);
     }
-  } else {
-    logger.warn('Not registered with Claude Code');
+  }
+
+  if (registrations.some((state) => !state.registered)) {
     logger.print();
     logger.print('Run:');
     logger.print('  cakephp-harness setup');
   }
+
+  logger.print();
 
   if (report.documentationReady) {
     logger.success(`Documentation index ready — ${report.documentCount} documents`);
@@ -66,4 +84,6 @@ export async function mcpStatusCommand(options: McpStatusOptions = {}): Promise<
   for (const tool of report.tools) {
     logger.print(`  ${tool}`);
   }
+  logger.print();
+  logger.print(`Agents: ${config.targets.map((id) => TARGETS[id].label).join(', ')}`);
 }

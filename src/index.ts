@@ -38,6 +38,54 @@ export { buildMatchExpression, searchManuals, tokenizeQuery, type SearchOutcome 
 export { createServer, startMcpServer, SERVER_NAME } from './mcp/server.js';
 export { createMcpContext, type McpContext } from './mcp/context.js';
 export { inspectRegistration, registerServer, type RegistrationState } from './mcp/claude-code.js';
+export { MCP_ARGS, MCP_COMMAND, PACKAGE_NAME, mcpCommandLine } from './mcp/entry.js';
+
+export {
+  ALL_TARGETS,
+  TARGETS,
+  detectTargets,
+  isTargetId,
+  parseTargetIds,
+  requireTarget,
+} from './targets/registry.js';
+export {
+  TARGET_IDS,
+  type FileOutcome,
+  type TargetDefinition,
+  type TargetId,
+  type TargetPartResult,
+} from './targets/types.js';
+export {
+  installTarget,
+  installTargets,
+  installInstructionsFor,
+  installRolesFor,
+  registerTargets,
+  targetManifestFile,
+  type TargetInstallResult,
+} from './targets/install.js';
+export {
+  installInstructions,
+  instructionsBody,
+  instructionsInstalled,
+  SHARED_REFERENCES_DIR,
+  SHARED_ROLES_DIR,
+} from './targets/instructions.js';
+export { installRoles, opencodeTools } from './targets/roles.js';
+export {
+  inspectRegistrations,
+  inspectTargetRegistration,
+  registerTargetServer,
+  type TargetRegistrationState,
+} from './targets/mcp.js';
+export {
+  findBlock,
+  installManagedBlock,
+  removeManagedBlock,
+  wrapBlock,
+  BLOCK_END,
+  BLOCK_START,
+} from './targets/managed-block.js';
 
 export { discoverSpecFiles, globToRegExp } from './specs/discovery.js';
 export { indexSpecs, type SpecIndexResult } from './specs/indexer.js';

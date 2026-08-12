@@ -7,6 +7,8 @@ import path from 'node:path';
 import { harnessPaths, requireCakePhpProject } from '../../cakephp/project.js';
 import { ensureConfig } from '../../config/config.js';
 import { logger } from '../../logger.js';
+import { detectTargets, TARGETS } from '../../targets/registry.js';
+import type { TargetId } from '../../targets/types.js';
 
 export interface InitResult {
   root: string;
@@ -14,10 +16,22 @@ export interface InitResult {
   versionChanged: boolean;
   version: string;
   docsLine: string;
+  /** Coding agents this project is configured for. */
+  targets: TargetId[];
+  /** Whether those were detected from the project rather than asked for. */
+  targetsDetected: boolean;
 }
 
-export async function runInit(cwd: string = process.cwd()): Promise<InitResult> {
-  const project = await requireCakePhpProject(cwd);
+export interface InitOptions {
+  cwd?: string;
+  /** Coding agents to record. Only applied when the config is being created. */
+  targets?: readonly TargetId[];
+}
+
+export async function runInit(options: InitOptions | string = {}): Promise<InitResult> {
+  // Historically this took a cwd string; both forms are still accepted.
+  const resolved: InitOptions = typeof options === 'string' ? { cwd: options } : options;
+  const project = await requireCakePhpProject(resolved.cwd);
   const paths = harnessPaths(project.root);
 
   // mkdir -p is already idempotent; running init twice is a no-op here.
@@ -25,7 +39,17 @@ export async function runInit(cwd: string = process.cwd()): Promise<InitResult> 
     await mkdir(dir, { recursive: true });
   }
 
-  const { created, versionChanged } = await ensureConfig(project.root, project.version);
+  /**
+   * Detection only ever informs a *new* config. Once `targets` is recorded it
+   * is the team's decision — adding `.cursor/` to a repository must not silently
+   * start writing Cursor files on the next unrelated command.
+   */
+  const detected = resolved.targets?.length ? [] : await detectTargets(project.root);
+  const targets = resolved.targets?.length ? [...resolved.targets] : detected;
+
+  const { config, created, versionChanged } = await ensureConfig(project.root, project.version, {
+    targets,
+  });
 
   return {
     root: project.root,
@@ -33,11 +57,13 @@ export async function runInit(cwd: string = process.cwd()): Promise<InitResult> 
     versionChanged,
     version: project.version.version,
     docsLine: project.version.docsLine,
+    targets: config.targets,
+    targetsDetected: created && !resolved.targets?.length && detected.length > 0,
   };
 }
 
-export async function initCommand(cwd: string = process.cwd()): Promise<void> {
-  const result = await runInit(cwd);
+export async function initCommand(options: InitOptions | string = {}): Promise<void> {
+  const result = await runInit(options);
   const relative = path.relative(process.cwd(), result.root) || '.';
 
   logger.success(`CakePHP ${result.version} project detected in ${relative}`);
@@ -52,8 +78,13 @@ export async function initCommand(cwd: string = process.cwd()): Promise<void> {
 
   logger.print();
   logger.print(`Documentation line: cakephp-${result.docsLine}`);
+  logger.print(
+    `Coding agents:      ${result.targets.map((id) => TARGETS[id].label).join(', ')}` +
+      (result.targetsDetected ? ' (detected)' : ''),
+  );
   logger.print();
   logger.print('Next:');
   logger.print('  cakephp-harness setup            full setup (skill + manuals + index + MCP)');
+  logger.print('  cakephp-harness targets list     coding agents this project is set up for');
   logger.print('  cakephp-harness manuals update   download and index the manuals only');
 }

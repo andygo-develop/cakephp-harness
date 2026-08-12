@@ -22,6 +22,9 @@ import { readManualMeta } from '../../manuals/downloader.js';
 import { createMcpContext } from '../../mcp/context.js';
 import { createServer } from '../../mcp/server.js';
 import { skillDirFor } from '../../skill/installer.js';
+import { instructionsInstalled } from '../../targets/instructions.js';
+import { TARGETS } from '../../targets/registry.js';
+import type { TargetId } from '../../targets/types.js';
 import { logger } from '../../logger.js';
 
 export type CheckStatus = 'ok' | 'fail' | 'skip';
@@ -59,10 +62,14 @@ export const DOCTOR_COMMANDS: DoctorCommandInfo[] = [
   { command: 'cakephp-harness specs index', description: "Index this project's own specs" },
   { command: 'cakephp-harness specs search <query>', description: "Search this project's own specs" },
   { command: 'cakephp-harness specs status', description: 'Show project spec search status' },
-  { command: 'cakephp-harness skill install', description: 'Install the CakePHP Skill' },
-  { command: 'cakephp-harness skill update', description: 'Update the CakePHP Skill' },
-  { command: 'cakephp-harness agent install', description: 'Install the CakePHP agents' },
-  { command: 'cakephp-harness agent update', description: 'Update the CakePHP agents' },
+  { command: 'cakephp-harness targets list', description: 'List coding agents and their setup state' },
+  { command: 'cakephp-harness targets add <agent>', description: 'Set this project up for another coding agent' },
+  { command: 'cakephp-harness targets remove <agent>', description: 'Stop maintaining files for a coding agent' },
+  { command: 'cakephp-harness targets install', description: 'Reinstall files for every configured agent' },
+  { command: 'cakephp-harness skill install', description: 'Install the CakePHP guidance' },
+  { command: 'cakephp-harness skill update', description: 'Update the CakePHP guidance' },
+  { command: 'cakephp-harness agent install', description: 'Install the CakePHP roles' },
+  { command: 'cakephp-harness agent update', description: 'Update the CakePHP roles' },
   { command: 'cakephp-harness mcp start', description: 'Run the MCP server on stdio' },
   { command: 'cakephp-harness mcp status', description: 'Show MCP registration and readiness' },
 ];
@@ -91,11 +98,27 @@ async function exists(target: string): Promise<boolean> {
   }
 }
 
+/**
+ * The guidance check for one coding agent.
+ *
+ * Claude Code keeps the original id and label, because "CakePHP Skill
+ * installed" is what it has always been called and scripts read these ids.
+ */
+function guidanceCheck(target: TargetId): [string, string] {
+  return target === 'claude-code'
+    ? ['skill', 'CakePHP Skill installed']
+    : [`guidance:${target}`, `${TARGETS[target].label} guidance installed`];
+}
+
 export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   const add = (id: string, label: string, status: CheckStatus, hint?: string): void => {
     checks.push({ id, label, status, ...(hint ? { hint } : {}) });
   };
+
+  // Which agents to report on. Assumes Claude Code until the config says
+  // otherwise, so a project that cannot be read still produces a full report.
+  let guidance: Array<[string, string]> = [guidanceCheck('claude-code')];
 
   /** Marks every remaining check as skipped, so the report stays complete. */
   const skipRest = (reason: string): DoctorReport => {
@@ -104,7 +127,7 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
       ['version', 'CakePHP version'],
       ['manuals', 'Manuals synchronized'],
       ['index', 'Documentation index available'],
-      ['skill', 'CakePHP Skill installed'],
+      ...guidance,
       ['mcp', 'MCP server available'],
       ...MCP_TOOLS.map((tool) => [`tool:${tool}`, `${tool} available`]),
     ] as Array<[string, string]>) {
@@ -134,6 +157,8 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
     add('manuals', 'Manuals synchronized', 'fail', 'Not initialised. Run: cakephp-harness setup');
     return skipRest('not initialised');
   }
+
+  guidance = config.targets.map(guidanceCheck);
 
   try {
     config = await reconcileConfig(project.root, project.version, config);
@@ -169,12 +194,26 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
     add('index', 'Documentation index available', 'fail', messageOf(error));
   }
 
-  // 5. Skill.
-  const skillFile = path.join(skillDirFor(project.root), 'SKILL.md');
-  if (await exists(skillFile)) {
-    add('skill', 'CakePHP Skill installed', 'ok');
-  } else {
-    add('skill', 'CakePHP Skill installed', 'fail', 'Run: cakephp-harness skill install');
+  // 5. Guidance, once per coding agent this project is set up for.
+  for (const id of config.targets) {
+    const [checkId, label] = guidanceCheck(id);
+    const installed =
+      id === 'claude-code'
+        ? await exists(path.join(skillDirFor(project.root), 'SKILL.md'))
+        : await instructionsInstalled(project.root, TARGETS[id]);
+
+    if (installed) {
+      add(checkId, label, 'ok');
+    } else {
+      add(
+        checkId,
+        label,
+        'fail',
+        id === 'claude-code'
+          ? 'Run: cakephp-harness skill install'
+          : `Run: cakephp-harness targets install --target ${id}`,
+      );
+    }
   }
 
   // 6-9. The MCP server and its tools, exercised rather than assumed.

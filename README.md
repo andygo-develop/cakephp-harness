@@ -6,10 +6,10 @@ It gives AI coding agents **version-aware, local, authoritative CakePHP
 knowledge**, while keeping *how to write CakePHP code* separate from *what the
 framework actually does*:
 
-- **Skill** — development conventions, architecture and testing practice
-- **Agents** — `cakephp-expert`, `cakephp-code-reviewer`, `cakephp-test-writer`
-  and `cakephp-planner`
-  subagents that verify APIs against the docs instead of recalling them
+- **Guidance** — development conventions, architecture and testing practice
+- **Roles** — `cakephp-expert`, `cakephp-code-reviewer`, `cakephp-test-writer`
+  and `cakephp-planner`, which verify APIs against the docs instead of recalling
+  them
 - **Manuals + MCP** — the official CakePHP documentation for *your* version
 - **Project specs** *(optional)* — your own docs and specs, in a separate corpus
 - **Config** — how this specific project should be developed
@@ -17,14 +17,19 @@ framework actually does*:
 The problem it solves: an agent confidently inventing a CakePHP API, or
 answering a CakePHP 5.4 question from CakePHP 3.x memory.
 
+It works with **Claude Code, Cursor, OpenAI Codex CLI, Gemini CLI and
+OpenCode** — one source of guidance, rendered into whatever each tool reads, so
+a team on mixed tooling cannot end up with two versions of "how we write CakePHP
+here".
+
 ```
 Developer
     │  npx @andygo.dev/cakephp-harness setup
     ▼
-CakePHP Harness ── detects version ── installs Skill ── syncs manuals ── indexes ── serves MCP
-                                                                                      │
-                                                                                      ▼
-                                                                                Claude Code
+CakePHP Harness ── detects version ── installs guidance ── syncs manuals ── indexes ── serves MCP
+                                                                                         │
+                                                                                         ▼
+                                                       Claude Code · Cursor · Codex · Gemini CLI · OpenCode
 ```
 
 ## Requirements
@@ -49,8 +54,16 @@ cd my-cakephp-project
 cakephp-harness setup
 ```
 
-That detects your CakePHP version, installs the Skill, downloads and indexes the
-matching manuals, and offers to register the MCP server with Claude Code.
+That detects your CakePHP version, detects which coding agents the project
+already uses, installs the guidance and roles for each of them, downloads and
+indexes the matching manuals, and offers to register the MCP server with each
+agent.
+
+To choose the agents yourself:
+
+```bash
+cakephp-harness setup --target claude-code --target cursor
+```
 
 Then:
 
@@ -80,6 +93,7 @@ cakephp-harness doctor
 ✓ Manuals synchronized
 ✓ Documentation index available
 ✓ CakePHP Skill installed
+✓ Cursor guidance installed
 ✓ MCP server available
 ✓ search_cakephp_manual available
 ✓ get_cakephp_manual available
@@ -98,10 +112,14 @@ Available commands:
   cakephp-harness specs index                 Index this project's own specs
   cakephp-harness specs search <query>        Search this project's own specs
   cakephp-harness specs status                Show project spec search status
-  cakephp-harness skill install               Install the CakePHP Skill
-  cakephp-harness skill update                Update the CakePHP Skill
-  cakephp-harness agent install               Install the CakePHP agents
-  cakephp-harness agent update                Update the CakePHP agents
+  cakephp-harness targets list                List coding agents and their setup state
+  cakephp-harness targets add <agent>         Set this project up for another coding agent
+  cakephp-harness targets remove <agent>      Stop maintaining files for a coding agent
+  cakephp-harness targets install             Reinstall files for every configured agent
+  cakephp-harness skill install               Install the CakePHP guidance
+  cakephp-harness skill update                Update the CakePHP guidance
+  cakephp-harness agent install               Install the CakePHP roles
+  cakephp-harness agent update                Update the CakePHP roles
   cakephp-harness mcp start                   Run the MCP server on stdio
   cakephp-harness mcp status                  Show MCP registration and readiness
 ```
@@ -130,17 +148,25 @@ including the command catalog.
 | `specs index` | Index this project's own specs (opt-in; enables spec search) |
 | `specs search <query>` | Search this project's own specs (`--limit`, `--full`) |
 | `specs status` | Whether project spec search is enabled and current (`--json`) |
-| `skill install` / `skill update` | Install or refresh the CakePHP Skill |
-| `agent install` / `agent update` | Install or refresh the CakePHP agents |
-| `mcp start` | Run the MCP server on stdio (Claude Code launches this) |
-| `mcp status` | Registration and documentation readiness (`--json`) |
+| `targets list` | Coding agents, and whether each is set up (`--json`) |
+| `targets add <agent>` | Set the project up for another agent and install its files |
+| `targets remove <agent>` | Stop maintaining an agent's files (deletes nothing) |
+| `targets install` | Reinstall guidance, roles and MCP for every configured agent |
+| `skill install` / `skill update` | Install or refresh the guidance, for every agent |
+| `agent install` / `agent update` | Install or refresh the roles, for every agent |
+| `mcp start` | Run the MCP server on stdio (your coding agent launches this) |
+| `mcp status` | Registration per agent and documentation readiness (`--json`) |
 
-Add `--verbose` to any command for diagnostics and stack traces.
+Add `--verbose` to any command for diagnostics and stack traces. `setup`,
+`targets install`, `skill install` and `agent install` accept `--target <agent>`
+(repeatable) to work on one agent at a time.
 
 Every command is safe to run repeatedly. `manuals update` detects that nothing
-changed and does no work; `skill install` will not clobber your local edits.
+changed and does no work; nothing will clobber your local edits.
 
 ## What gets created
+
+Always:
 
 ```
 .cakephp-harness/
@@ -148,15 +174,38 @@ changed and does no work; `skill install` will not clobber your local edits.
 ├── manuals/cakephp-5.x/              synced Markdown + .meta.json
 ├── index/docs.sqlite                 FTS5 search index (framework manual)
 ├── index/specs.sqlite                FTS5 search index (project specs, optional)
+├── targets/<agent>.json              what the harness installed, per agent
 └── cache/                            download cache
-
-.claude/skills/cakephp/               the Skill (SKILL.md + references/)
-.claude/agents/cakephp-expert.md          implementation agent
-.claude/agents/cakephp-code-reviewer.md   review agent (read-only)
-.claude/agents/cakephp-test-writer.md     test-writing agent
-.claude/agents/cakephp-planner.md         planning agent (read-only)
-.mcp.json                             MCP registration (only if you approve it)
 ```
+
+Then, per coding agent — only for the ones your project is set up for:
+
+```
+Claude Code       .claude/skills/cakephp/       SKILL.md + references/
+                  .claude/agents/*.md           four subagents
+                  .mcp.json
+
+Cursor            .cursor/rules/cakephp.mdc     rule, auto-attached to **/*.php
+                  .cursor/commands/*.md         four role playbooks
+                  .cursor/mcp.json
+
+OpenAI Codex CLI  AGENTS.md                     a marked-off block, merged in
+                  .codex/config.toml
+
+Gemini CLI        GEMINI.md                     a marked-off block, merged in
+                  .gemini/commands/cakephp/*.toml   /cakephp:expert, …
+                  .gemini/settings.json
+
+OpenCode          AGENTS.md                     a marked-off block, merged in
+                  .opencode/agent/*.md          four subagents
+                  opencode.json
+```
+
+Agents that do not keep guidance in a self-contained directory share one copy of
+the reference documents at `.cakephp-harness/instructions/references/`, which
+their guidance file links to.
+
+MCP registration files are only written if you approve the prompt.
 
 The npm package contains the tooling. Documentation is downloaded locally by
 `manuals sync`, never bundled.
@@ -165,9 +214,65 @@ Package name:
 [`@andygo.dev/cakephp-harness`](https://www.npmjs.com/package/@andygo.dev/cakephp-harness).
 The installed CLI binary is still `cakephp-harness`.
 
+## Coding agents
+
+Which agents a project is set up for is recorded in `config.json` as `targets`,
+and `init` proposes what it can detect (`.cursor/`, `.codex/`, `GEMINI.md`,
+`opencode.json`, …). Detection only ever informs a *new* config — once the list
+is recorded it is your decision, and adding `.cursor/` to a repository will not
+silently start writing Cursor files.
+
+```bash
+cakephp-harness targets list
+```
+
+```
+Agent        Set up   Detected   MCP
+claude-code  yes      yes        yes
+cursor       yes      yes        yes
+codex        —        yes        —
+gemini       —        —          —
+opencode     —        —          —
+```
+
+```bash
+cakephp-harness targets add codex
+cakephp-harness targets remove cursor
+```
+
+`targets remove` stops maintaining an agent's files; it never deletes them. They
+are in your repository, possibly committed and possibly edited, and quietly
+deleting them because a config list changed is not a trade this tool makes. It
+prints exactly what was left behind.
+
+### One source of guidance
+
+The conventions are written once, in this package's Skill templates, and
+rendered per agent. The four roles are written once as subagent definitions and
+re-expressed as whatever the tool actually supports:
+
+| Agent | Roles become | Permissions |
+|---|---|---|
+| Claude Code | subagents in `.claude/agents/` | native `tools:` list |
+| OpenCode | subagents in `.opencode/agent/` | translated to `tools: {write: false, …}` |
+| Gemini CLI | commands — `/cakephp:expert`, … | not expressible |
+| Cursor | commands in `.cursor/commands/` | not expressible |
+| OpenAI Codex CLI | playbook documents it is pointed at | not expressible |
+
+Two details there are load-bearing. Claude Code namespaces MCP tools as
+`mcp__<server>__<tool>` and other clients do not, so the prefix is stripped for
+them — a role telling Gemini CLI to call `mcp__cakephp-docs__search_cakephp_manual`
+would simply never look anything up. And the reviewer's read-only restriction is
+translated rather than dropped where the syntax differs; where a tool cannot
+express it at all, that is stated rather than assumed.
+
+`AGENTS.md` is shared by Codex and OpenCode, so a project set up for both gets
+**one** block describing both, rather than each overwriting the other's on every
+run.
+
 ## MCP tools
 
-Once registered, Claude Code gains these tools:
+Once registered, your coding agent gains these tools:
 
 | Tool | Purpose |
 |---|---|
@@ -209,13 +314,20 @@ Which files count is configurable:
 "specs": {
   "enabled": true,
   "include": ["docs/**/*.md", "specs/**/*.md", "*.md"],
-  "exclude": ["vendor/**", "node_modules/**", ".cakephp-harness/**", ".claude/**"]
+  "exclude": ["vendor/**", "node_modules/**", ".cakephp-harness/**", ".claude/**",
+              ".cursor/**", ".codex/**", ".gemini/**", ".opencode/**",
+              "AGENTS.md", "CLAUDE.md", "GEMINI.md"]
 }
 ```
 
 Discovery prunes excluded directories rather than walking them, skips symlinks
 so it cannot escape the project, and indexes incrementally by content hash like
 the manual does.
+
+The excludes cover every file the harness installs for a coding agent. Those
+hold *framework* guidance, and indexing them here would let CakePHP conventions
+come back out of `search_project_specs` dressed as this project's own
+requirements.
 
 **The two corpora never mix.** Project specs live in their own SQLite database
 (`index/specs.sqlite`) with their own tools, so a project design note cannot be
@@ -224,16 +336,18 @@ filter that could be got wrong. The tool descriptions and the server
 instructions both state which corpus is which, so an agent does not present
 your internal ADR as CakePHP framework behaviour.
 
-## The CakePHP agents
+## The CakePHP roles
 
-`setup` installs four Claude Code subagents into `.claude/agents/`:
+`setup` installs four roles for every coding agent the project is set up for:
 
-| Agent | Role | Tools |
+| Role | Does | Tools |
 |---|---|---|
 | `cakephp-expert` | Implements and refactors CakePHP code | full (reads, edits, runs) |
 | `cakephp-code-reviewer` | Reviews CakePHP code for defects | **read-only** + MCP lookups |
 | `cakephp-test-writer` | Writes and repairs tests | read/write + Bash + MCP lookups |
 | `cakephp-planner` | Plans features, refactors and migrations before implementation | **read-only** + MCP lookups |
+
+In Claude Code and OpenCode they are subagents:
 
 ```
 > use the cakephp-expert agent to add soft deletes to the Articles table
@@ -241,6 +355,11 @@ your internal ADR as CakePHP framework behaviour.
 > use the cakephp-code-reviewer agent on my changes
 > use the cakephp-test-writer agent to cover ArticlesTable
 ```
+
+In Gemini CLI they are commands (`/cakephp:expert`, `/cakephp:code-reviewer`,
+`/cakephp:test-writer`, `/cakephp:planner`); in Cursor, commands in
+`.cursor/commands/`; in Codex, playbook documents its `AGENTS.md` block points
+at.
 
 All four share one defining rule: **verify framework APIs against the
 documentation before asserting them**. For the expert that means searching
@@ -251,7 +370,9 @@ code is worse than no review; for the test writer it means checking that an
 assertion actually exists in this version before relying on it.
 
 The **reviewer** is restricted to `Read, Grep, Glob, Bash` plus the three MCP
-tools, so it cannot rewrite the code it is reviewing. It reports findings as
+tools, so it cannot rewrite the code it is reviewing — translated to
+`write: false, edit: false` for OpenCode, and stated in the prose for tools that
+cannot enforce it. It reports findings as
 Critical / Warning / Suggestion with `file:line` and a concrete fix, covering
 CakePHP-specific defects: mass assignment via `$_accessible`, interpolated SQL
 conditions, N+1 from missing `contain()`, uniqueness checks misplaced in
@@ -265,18 +386,20 @@ without actually running it. It knows the CakePHP 5 testing surface —
 `IntegrationTestTrait`, typed `protected array $fixtures`, `enableCsrfToken()`,
 `getTableLocator()` — and is told to cover failure paths, not just happy paths.
 
-Tool names are namespaced by your MCP server name
-(`mcp__cakephp-docs__search_cakephp_manual`), so all four agents are rendered
-with the `mcp.serverName` from your config at install time — rename the server
-and `agent update` rewires them.
+In Claude Code, tool names are namespaced by your MCP server name
+(`mcp__cakephp-docs__search_cakephp_manual`), so all four roles are rendered with
+the `mcp.serverName` from your config at install time — rename the server and
+`agent update` rewires them.
 
-Unlike the Skill, which Claude loads as ambient guidance, agents run in a
-separate context with their own tool budget. Use the Skill for everyday CakePHP
-work; reach for an agent on larger, self-contained tasks.
+Unlike the ambient guidance, a subagent runs in a separate context with its own
+tool budget. Use the guidance for everyday CakePHP work; reach for a role on
+larger, self-contained tasks.
 
 ### Manual registration
 
-`setup` asks before touching `.mcp.json`. To do it yourself:
+`setup` asks before touching any MCP configuration file. To do it yourself, in
+`.mcp.json` (Claude Code), `.cursor/mcp.json` (Cursor) or `.gemini/settings.json`
+(Gemini CLI):
 
 ```json
 {
@@ -289,7 +412,30 @@ work; reach for an agent on larger, self-contained tasks.
 }
 ```
 
-Existing servers in the file are never modified.
+In `opencode.json` (OpenCode):
+
+```json
+{
+  "mcp": {
+    "cakephp-docs": {
+      "type": "local",
+      "command": ["npx", "-y", "@andygo.dev/cakephp-harness", "mcp", "start"],
+      "enabled": true
+    }
+  }
+}
+```
+
+In `.codex/config.toml` (Codex CLI — it also reads `~/.codex/config.toml`):
+
+```toml
+[mcp_servers.cakephp-docs]
+command = "npx"
+args = ["-y", "@andygo.dev/cakephp-harness", "mcp", "start"]
+```
+
+Existing servers in these files are never modified, and an entry for our own
+server that you have customised is left alone.
 
 ## Version safety
 
@@ -356,8 +502,16 @@ Downloaded documentation is untrusted input:
 import { detectCakePhpVersion, openCorpus, searchManuals } from '@andygo.dev/cakephp-harness';
 ```
 
-The version model, config, sync, index, search, MCP server and Skill installer
-are all exported.
+The version model, config, sync, index, search, MCP server and the target
+installers are all exported. To set a project up for an agent from your own
+tooling:
+
+```ts
+import { installTargets, registerTargetServer, TARGETS } from '@andygo.dev/cakephp-harness';
+
+await installTargets(['claude-code', 'cursor'], { root, serverName: 'cakephp-docs' });
+await registerTargetServer(root, TARGETS.cursor, 'cakephp-docs');
+```
 
 ## Development
 

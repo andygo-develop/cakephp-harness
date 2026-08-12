@@ -3,61 +3,47 @@
  *
  * Both run the same installer; "update" is the friendlier name for re-running
  * it. Local edits are preserved unless --force is given.
+ *
+ * The four CakePHP roles are installed for every coding agent the project is
+ * configured for, as subagents where the tool has them and as its nearest
+ * equivalent — a command, or a playbook document — where it does not.
  */
-import path from 'node:path';
-
 import { requireCakePhpProject } from '../../../cakephp/project.js';
-import { installAgents } from '../../../agent/installer.js';
 import { loadConfig } from '../../../config/config.js';
-import type { TemplateInstallResult } from '../../../install/template-installer.js';
-import { logger } from '../../../logger.js';
+import { installRolesFor, type TargetPartOutcome } from '../../../targets/install.js';
+import { parseTargetIds } from '../../../targets/registry.js';
+import { reportRoles, type Verb } from '../targets/report.js';
 
 export interface AgentCommandOptions {
   cwd?: string;
   force?: boolean;
+  /** Restrict to these agents instead of everything the config lists. */
+  target?: readonly string[];
 }
 
 export async function runAgentInstall(
   options: AgentCommandOptions = {},
-): Promise<TemplateInstallResult> {
+): Promise<TargetPartOutcome[]> {
   const project = await requireCakePhpProject(options.cwd);
-  // The agent references MCP tools by their namespaced names, so it needs the
+  // Roles reference MCP tools by their namespaced names, so they need the
   // configured server name. Falls back to the default before `init` has run.
   const config = await loadConfig(project.root);
 
-  return installAgents({
+  const targets = options.target?.length
+    ? parseTargetIds(options.target)
+    : (config?.targets ?? ['claude-code']);
+
+  return installRolesFor(targets, {
     root: project.root,
-    mcpServerName: config?.mcp.serverName,
+    serverName: config?.mcp.serverName ?? 'cakephp-docs',
+    cohort: config?.targets,
     force: options.force,
   });
 }
 
-/** "cakephp-expert.md" -> "cakephp-expert" */
-function agentNames(files: readonly string[]): string {
-  return files.map((file) => path.basename(file, '.md')).join(', ');
-}
-
-export function reportAgentResult(result: TemplateInstallResult, verb: 'Installed' | 'Updated'): void {
-  const relative = path.relative(process.cwd(), result.targetDir) || result.targetDir;
-  const written = [...result.added, ...result.updated];
-  const total = written.length + result.unchanged.length + result.skipped.length;
-
-  if (written.length === 0 && result.skipped.length === 0) {
-    logger.success(`CakePHP agents already current in ${relative} (${total})`);
-  } else {
-    logger.success(`${verb} CakePHP agents in ${relative}: ${agentNames(written)}`);
-    if (result.unchanged.length > 0) {
-      logger.info(`Unchanged: ${agentNames(result.unchanged)}`);
-    }
-  }
-
-  if (result.skipped.length > 0) {
-    logger.warn(`Kept ${result.skipped.length} locally modified file(s):`);
-    for (const file of result.skipped) {
-      logger.print(`    ${file}`);
-    }
-    logger.print();
-    logger.print('Re-run with --force to overwrite them.');
+export function reportAgentResult(outcomes: readonly TargetPartOutcome[], verb: Verb): void {
+  for (const outcome of outcomes) {
+    reportRoles(outcome, verb);
   }
 }
 

@@ -23,9 +23,11 @@ describe('Claude Code MCP registration', () => {
     const result = await registerServer(root, 'cakephp-docs');
 
     expect(result.changed).toBe(true);
+    // The npx argument is the *package* name — the unscoped binary name would
+    // resolve to a different package on the registry.
     expect((await readMcpJson(root)).mcpServers['cakephp-docs']).toEqual({
       command: 'npx',
-      args: ['-y', 'cakephp-harness', 'mcp', 'start'],
+      args: ['-y', '@andygo.dev/cakephp-harness', 'mcp', 'start'],
     });
   });
 

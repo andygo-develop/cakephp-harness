@@ -1,35 +1,43 @@
 /**
  * `cakephp-harness setup` — the one command a new developer runs.
  *
- * Detect → configure → install Skill → sync manuals → index → offer to register
- * the MCP server with Claude Code.
+ * Detect → configure → install guidance and roles for each coding agent → sync
+ * manuals → index → offer to register the MCP server with each agent.
  *
  * Every step is idempotent, so re-running setup after a `git pull` is a normal,
- * safe way to bring a checkout up to date. The only step that touches files
- * outside `.cakephp-harness/` and `.claude/skills/` is the MCP registration,
- * which asks first.
+ * safe way to bring a checkout up to date. The only steps that touch files
+ * outside `.cakephp-harness/` and the agents' own directories are the MCP
+ * registrations, which ask first — once per agent.
  */
-import path from 'node:path';
-
 import { AGENT_NAMES } from '../../agent/installer.js';
+import { updateConfig } from '../../config/config.js';
 import { logger } from '../../logger.js';
-import { inspectRegistration, registerServer } from '../../mcp/claude-code.js';
-import { confirm } from '../prompt.js';
+import { installTargets } from '../../targets/install.js';
+import { parseTargetIds, TARGETS } from '../../targets/registry.js';
 import { loadContext } from '../context.js';
-import { reportAgentResult, runAgentInstall } from './agent/install.js';
 import { runInit } from './init.js';
 import { reportIndexResult, runIndex } from './manuals/index.js';
-import { reportSkillResult, runSkillInstall } from './skill/install.js';
 import { runSync } from './manuals/sync.js';
+import { registerTargetsInteractively } from './targets/install.js';
+import { reportInstructions, reportRoles } from './targets/report.js';
 
 export interface SetupOptions {
   cwd?: string;
-  /** Assume yes for the MCP registration prompt (for CI and scripts). */
+  /** Assume yes for the MCP registration prompts (for CI and scripts). */
   yes?: boolean;
-  /** Skip Claude Code MCP registration entirely. */
+  /** Skip MCP registration entirely. */
   mcp?: boolean;
-  /** Skip manual synchronization (configuration and Skill only). */
+  /** Skip manual synchronization (configuration and agent files only). */
   manuals?: boolean;
+  /**
+   * Coding agents to set up. Defaults to what the config records, which on a
+   * fresh project is what `init` detected.
+   */
+  target?: readonly string[];
+}
+
+function sameTargets(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
 export async function setupCommand(options: SetupOptions = {}): Promise<void> {
@@ -38,26 +46,50 @@ export async function setupCommand(options: SetupOptions = {}): Promise<void> {
 
   const withManuals = options.manuals !== false;
   const withMcp = options.mcp !== false;
+  const requested = options.target?.length ? parseTargetIds(options.target) : undefined;
   const total = 3 + (withManuals ? 2 : 0) + (withMcp ? 1 : 0);
   let n = 0;
 
   // 1. Detect and configure.
   step(++n, total, 'Detecting CakePHP project…');
-  const init = await runInit(options.cwd);
+  const init = await runInit({ cwd: options.cwd, targets: requested });
   logger.success(
     `CakePHP ${init.version} detected — documentation line cakephp-${init.docsLine}` +
       (init.created ? ' (configuration created)' : ''),
   );
 
-  // 2. Skill.
-  step(++n, total, 'Installing the CakePHP Skill…');
-  reportSkillResult(await runSkillInstall({ cwd: options.cwd }), 'Installed');
+  // `--target` means "set this project up for exactly these", so it is
+  // recorded. `targets add` is the additive one.
+  const loaded = await loadContext(options.cwd);
+  const project = loaded.project;
+  const config =
+    requested && !sameTargets(requested, loaded.config.targets)
+      ? await updateConfig(project.root, (current) => ({ ...current, targets: [...requested] }))
+      : loaded.config;
 
-  // 3. CakePHP agents.
-  step(++n, total, 'Installing the CakePHP agents…');
-  reportAgentResult(await runAgentInstall({ cwd: options.cwd }), 'Installed');
+  const targets = config.targets;
+  const labels = targets.map((id) => TARGETS[id].label);
+  logger.success(
+    `Setting up for: ${labels.join(', ')}` + (init.targetsDetected ? ' (detected)' : ''),
+  );
 
-  // 3 & 4. Manuals.
+  // 2 & 3. Guidance and roles, for every agent.
+  step(++n, total, 'Installing the CakePHP guidance…');
+  const installed = await installTargets(targets, {
+    root: project.root,
+    serverName: config.mcp.serverName,
+    cohort: config.targets,
+  });
+  for (const result of installed) {
+    reportInstructions({ target: result.target, part: result.instructions }, 'Installed');
+  }
+
+  step(++n, total, 'Installing the CakePHP roles…');
+  for (const result of installed) {
+    reportRoles({ target: result.target, part: result.roles }, 'Installed');
+  }
+
+  // 4 & 5. Manuals.
   if (withManuals) {
     step(++n, total, 'Synchronizing the CakePHP manuals…');
     const sync = await runSync({ cwd: options.cwd });
@@ -71,38 +103,12 @@ export async function setupCommand(options: SetupOptions = {}): Promise<void> {
     reportIndexResult(await runIndex({ cwd: options.cwd }));
   }
 
-  // 5. Claude Code MCP registration — the only step that asks.
+  // 6. MCP registration — the only step that asks.
   if (withMcp) {
-    step(++n, total, 'Configuring the Claude Code MCP integration…');
-    const { config, project } = await loadContext(options.cwd);
-    const serverName = config.mcp.serverName;
-    const state = await inspectRegistration(project.root, serverName);
-    const relative = path.relative(process.cwd(), state.configFile) || state.configFile;
-
-    if (state.registered) {
-      logger.success(`Already registered as "${serverName}" in ${relative}`);
-    } else {
-      const description = state.fileExists
-        ? `Add the "${serverName}" server to ${relative}?` +
-          (state.otherServers.length > 0
-            ? ` (${state.otherServers.length} existing server(s) will be left unchanged)`
-            : '')
-        : `Create ${relative} registering the "${serverName}" MCP server?`;
-
-      if (await confirm(description, { assumeYes: options.yes })) {
-        await registerServer(project.root, serverName);
-        logger.success(`Registered "${serverName}" in ${relative}`);
-      } else {
-        logger.info('Skipped Claude Code registration');
-        logger.print();
-        logger.print('To register later, either re-run setup or add this to .mcp.json:');
-        logger.print();
-        logger.print(`  "${serverName}": {`);
-        logger.print('    "command": "npx",');
-        logger.print('    "args": ["-y", "cakephp-harness", "mcp", "start"]');
-        logger.print('  }');
-      }
-    }
+    step(++n, total, 'Configuring the MCP integration…');
+    await registerTargetsInteractively(project.root, targets, config.mcp.serverName, {
+      yes: options.yes,
+    });
   }
 
   logger.print();
@@ -111,10 +117,10 @@ export async function setupCommand(options: SetupOptions = {}): Promise<void> {
   logger.print('Try:');
   logger.print('  cakephp-harness manuals search "middleware queue"');
   logger.print();
-  logger.print('In Claude Code you now have:');
-  logger.print('  the cakephp Skill');
-  logger.print(`  agents: ${AGENT_NAMES.join(', ')}`);
+  logger.print(`In ${labels.join(', ')} you now have:`);
+  logger.print('  CakePHP conventions loaded as guidance');
+  logger.print(`  roles: ${AGENT_NAMES.join(', ')}`);
   logger.print('  MCP tools: search_cakephp_manual, get_cakephp_manual, search_cakephp_api');
   logger.print();
-  logger.print('Restart Claude Code if it is already running.');
+  logger.print(`Restart ${labels.join(', ')} if already running.`);
 }

@@ -3,50 +3,49 @@
  *
  * Both call the same installer — "update" is just the friendlier name for
  * re-running it, and both preserve local edits unless --force is given.
+ *
+ * "Skill" is Claude Code's word for it. The same guidance is installed for
+ * every coding agent the project is configured for, in whatever form that agent
+ * reads: a Cursor rule, a block in AGENTS.md, a block in GEMINI.md.
  */
-import path from 'node:path';
-
 import { requireCakePhpProject } from '../../../cakephp/project.js';
-import { installSkill, type SkillInstallResult } from '../../../skill/installer.js';
 import { loadConfig } from '../../../config/config.js';
-import { logger } from '../../../logger.js';
+import { installInstructionsFor, type TargetPartOutcome } from '../../../targets/install.js';
+import { parseTargetIds } from '../../../targets/registry.js';
+import { reportInstructions, type Verb } from '../targets/report.js';
 
 export interface SkillCommandOptions {
   cwd?: string;
   force?: boolean;
+  /** Restrict to these agents instead of everything the config lists. */
+  target?: readonly string[];
 }
 
-export async function runSkillInstall(options: SkillCommandOptions = {}): Promise<SkillInstallResult> {
+export async function runSkillInstall(
+  options: SkillCommandOptions = {},
+): Promise<TargetPartOutcome[]> {
   const project = await requireCakePhpProject(options.cwd);
   const config = await loadConfig(project.root);
 
-  return installSkill({
+  // Falls back to Claude Code before `init` has run, which is what this command
+  // did when Claude Code was the only thing it could install for.
+  const targets = options.target?.length
+    ? parseTargetIds(options.target)
+    : (config?.targets ?? ['claude-code']);
+
+  return installInstructionsFor(targets, {
     root: project.root,
-    mcpServerName: config?.mcp.serverName,
+    serverName: config?.mcp.serverName ?? 'cakephp-docs',
+    // Shared files describe every configured agent, not just the ones this run
+    // touches, so `--target` cannot rewrite AGENTS.md as if the others were gone.
+    cohort: config?.targets,
     force: options.force,
   });
 }
 
-export function reportSkillResult(result: SkillInstallResult, verb: 'Installed' | 'Updated'): void {
-  const relative = path.relative(process.cwd(), result.skillDir) || result.skillDir;
-  const written = result.added.length + result.updated.length;
-
-  if (written === 0 && result.skipped.length === 0) {
-    logger.success(`CakePHP Skill already current in ${relative}`);
-  } else {
-    logger.success(
-      `${verb} CakePHP Skill in ${relative} ` +
-        `(${result.added.length} new, ${result.updated.length} updated, ${result.unchanged.length} unchanged)`,
-    );
-  }
-
-  if (result.skipped.length > 0) {
-    logger.warn(`Kept ${result.skipped.length} locally modified file(s):`);
-    for (const file of result.skipped) {
-      logger.print(`    ${file}`);
-    }
-    logger.print();
-    logger.print('Re-run with --force to overwrite them.');
+export function reportSkillResult(outcomes: readonly TargetPartOutcome[], verb: Verb): void {
+  for (const outcome of outcomes) {
+    reportInstructions(outcome, verb);
   }
 }
 

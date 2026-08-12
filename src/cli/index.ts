@@ -10,6 +10,7 @@ import { Command } from 'commander';
 
 import { isHarnessError } from '../errors.js';
 import { logger } from '../logger.js';
+import { parseTargetIds } from '../targets/registry.js';
 import { agentInstallCommand } from './commands/agent/install.js';
 import { agentUpdateCommand } from './commands/agent/update.js';
 import { doctorCommand } from './commands/doctor.js';
@@ -23,6 +24,10 @@ import { versionsCommand } from './commands/manuals/versions.js';
 import { mcpStartCommand } from './commands/mcp/start.js';
 import { mcpStatusCommand } from './commands/mcp/status.js';
 import { setupCommand } from './commands/setup.js';
+import { targetsAddCommand } from './commands/targets/add.js';
+import { targetsInstallCommand } from './commands/targets/install.js';
+import { targetsListCommand } from './commands/targets/list.js';
+import { targetsRemoveCommand } from './commands/targets/remove.js';
 import { specsIndexCommand } from './commands/specs/index.js';
 import { specsSearchCommand } from './commands/specs/search.js';
 import { specsStatusCommand } from './commands/specs/status.js';
@@ -30,6 +35,9 @@ import { skillInstallCommand } from './commands/skill/install.js';
 import { skillUpdateCommand } from './commands/skill/update.js';
 
 const program = new Command();
+
+/** Collects a repeatable `--target` flag, which also accepts comma-separated ids. */
+const collectTargets = (value: string, previous: string[] = []): string[] => [...previous, value];
 
 program
   .name('cakephp-harness')
@@ -43,18 +51,33 @@ program
 program
   .command('init')
   .description('Detect the CakePHP project and create .cakephp-harness/')
-  .action(async () => {
-    await initCommand();
+  .option(
+    '--target <agent>',
+    'Coding agent to set up for (repeatable; default: auto-detected)',
+    collectTargets,
+  )
+  .action(async (options: { target?: string[] }) => {
+    await initCommand({ targets: options.target ? parseTargetIds(options.target) : undefined });
   });
 
 program
   .command('setup')
-  .description('One-command setup: detect, configure, install the Skill, sync and index manuals')
+  .description('One-command setup: detect, configure, install agent files, sync and index manuals')
   .option('-y, --yes', 'Answer yes to prompts (registers the MCP server without asking)', false)
-  .option('--no-mcp', 'Skip Claude Code MCP registration')
+  .option('--no-mcp', 'Skip MCP registration')
   .option('--no-manuals', 'Skip downloading and indexing the manuals')
-  .action(async (options: { yes: boolean; mcp: boolean; manuals: boolean }) => {
-    await setupCommand({ yes: options.yes, mcp: options.mcp, manuals: options.manuals });
+  .option(
+    '--target <agent>',
+    'Coding agent to set up for (repeatable; default: the configured agents)',
+    collectTargets,
+  )
+  .action(async (options: { yes: boolean; mcp: boolean; manuals: boolean; target?: string[] }) => {
+    await setupCommand({
+      yes: options.yes,
+      mcp: options.mcp,
+      manuals: options.manuals,
+      target: options.target,
+    });
   });
 
 program
@@ -122,22 +145,73 @@ manuals
     await versionsCommand();
   });
 
-const skill = program.command('skill').description('Manage the CakePHP Claude Code Skill');
+const targets = program
+  .command('targets')
+  .description('Manage which coding agents this project is set up for');
+
+targets
+  .command('list')
+  .description('List supported coding agents and whether they are set up')
+  .option('--json', 'Output machine-readable JSON', false)
+  .action(async (options: { json: boolean }) => {
+    await targetsListCommand({ json: options.json });
+  });
+
+targets
+  .command('add <agent...>')
+  .description('Set this project up for another coding agent and install its files')
+  .option('-y, --yes', 'Answer yes to prompts (registers the MCP server without asking)', false)
+  .option('--no-mcp', 'Skip MCP registration')
+  .option('--force', 'Overwrite locally modified files', false)
+  .action(async (agents: string[], options: { yes: boolean; mcp: boolean; force: boolean }) => {
+    await targetsAddCommand(agents, { yes: options.yes, mcp: options.mcp, force: options.force });
+  });
+
+targets
+  .command('remove <agent...>')
+  .description('Stop maintaining files for a coding agent (nothing is deleted)')
+  .action(async (agents: string[]) => {
+    await targetsRemoveCommand(agents);
+  });
+
+targets
+  .command('install')
+  .description('Install guidance, roles and MCP registration for every configured agent')
+  .option('-y, --yes', 'Answer yes to prompts (registers the MCP server without asking)', false)
+  .option('--no-mcp', 'Skip MCP registration')
+  .option('--force', 'Overwrite locally modified files', false)
+  .option('--target <agent>', 'Restrict to one coding agent (repeatable)', collectTargets)
+  .action(
+    async (options: { yes: boolean; mcp: boolean; force: boolean; target?: string[] }) => {
+      await targetsInstallCommand({
+        yes: options.yes,
+        mcp: options.mcp,
+        force: options.force,
+        target: options.target,
+      });
+    },
+  );
+
+const skill = program
+  .command('skill')
+  .description('Manage the CakePHP guidance installed for each coding agent');
 
 skill
   .command('install')
-  .description('Install the CakePHP Skill into .claude/skills/cakephp/')
-  .option('--force', 'Overwrite locally modified Skill files', false)
-  .action(async (options: { force: boolean }) => {
-    await skillInstallCommand({ force: options.force });
+  .description('Install the CakePHP guidance for every configured coding agent')
+  .option('--force', 'Overwrite locally modified files', false)
+  .option('--target <agent>', 'Restrict to one coding agent (repeatable)', collectTargets)
+  .action(async (options: { force: boolean; target?: string[] }) => {
+    await skillInstallCommand({ force: options.force, target: options.target });
   });
 
 skill
   .command('update')
-  .description('Update the installed Skill, preserving local edits')
-  .option('--force', 'Overwrite locally modified Skill files', false)
-  .action(async (options: { force: boolean }) => {
-    await skillUpdateCommand({ force: options.force });
+  .description('Update the installed guidance, preserving local edits')
+  .option('--force', 'Overwrite locally modified files', false)
+  .option('--target <agent>', 'Restrict to one coding agent (repeatable)', collectTargets)
+  .action(async (options: { force: boolean; target?: string[] }) => {
+    await skillUpdateCommand({ force: options.force, target: options.target });
   });
 
 const specs = program
@@ -171,22 +245,24 @@ specs
 
 const agent = program
   .command('agent')
-  .description('Manage the CakePHP Claude Code agents');
+  .description('Manage the four CakePHP roles installed for each coding agent');
 
 agent
   .command('install')
-  .description('Install the CakePHP agents into .claude/agents/')
-  .option('--force', 'Overwrite locally modified agent files', false)
-  .action(async (options: { force: boolean }) => {
-    await agentInstallCommand({ force: options.force });
+  .description('Install the CakePHP roles for every configured coding agent')
+  .option('--force', 'Overwrite locally modified role files', false)
+  .option('--target <agent>', 'Restrict to one coding agent (repeatable)', collectTargets)
+  .action(async (options: { force: boolean; target?: string[] }) => {
+    await agentInstallCommand({ force: options.force, target: options.target });
   });
 
 agent
   .command('update')
-  .description('Update the installed agents, preserving local edits')
-  .option('--force', 'Overwrite locally modified agent files', false)
-  .action(async (options: { force: boolean }) => {
-    await agentUpdateCommand({ force: options.force });
+  .description('Update the installed roles, preserving local edits')
+  .option('--force', 'Overwrite locally modified role files', false)
+  .option('--target <agent>', 'Restrict to one coding agent (repeatable)', collectTargets)
+  .action(async (options: { force: boolean; target?: string[] }) => {
+    await agentUpdateCommand({ force: options.force, target: options.target });
   });
 
 const mcp = program.command('mcp').description('Manage the CakePHP documentation MCP server');

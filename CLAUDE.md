@@ -6,7 +6,11 @@ Guidance for Claude Code and other AI agents working in this repository.
 
 `cakephp-harness` is a Node.js/TypeScript CLI package that installs a local AI
 development harness for CakePHP projects. It provides version-aware CakePHP
-manual sync, SQLite/FTS search, Claude Code skills/agents, and an MCP server.
+manual sync, SQLite/FTS search, per-coding-agent guidance and roles, and an MCP
+server.
+
+Supported coding agents ("targets"): Claude Code, Cursor, OpenAI Codex CLI,
+Gemini CLI and OpenCode.
 
 This repository is the harness implementation itself, not a CakePHP
 application.
@@ -54,8 +58,12 @@ removing, or renaming CLI commands.
 - `src/manuals/` - CakePHP manual download, parsing, indexing, and search.
 - `src/specs/` - optional project-spec discovery, parsing, indexing, and search.
 - `src/mcp/` - MCP server, context, Claude Code registration, and tools.
-- `src/skill/` and `src/agent/` - installation logic for generated Claude assets.
-- `src/templates/` - bundled skill and agent template source files.
+- `src/targets/` - coding-agent support: the registry of agents, and the writers
+  for guidance, roles and MCP registration in each agent's own dialect.
+- `src/skill/` and `src/agent/` - installation logic for the Claude Code Skill
+  and subagents, used by the `claude-code` target.
+- `src/templates/` - bundled skill and agent template source files. These are
+  the single source of guidance; every target renders from them.
 - `src/tests/` - Vitest test suite.
 - `dist/` - generated build output. Do not edit by hand.
 
@@ -75,6 +83,15 @@ removing, or renaming CLI commands.
   user-facing failures where practical.
 - Do not clobber local skill or agent edits during install/update flows unless
   the command contract explicitly allows it.
+- Adding a coding agent means adding a `TargetDefinition` in
+  `src/targets/registry.ts` and teaching the three writers about its dialect —
+  never a second copy of the guidance. Content lives only in `src/templates/`.
+- Files in a project's own directories (`.cursor/`, `AGENTS.md`, `opencode.json`)
+  belong to the developer. Merge into them, never rewrite them wholesale, and
+  keep harness bookkeeping in `.cakephp-harness/targets/`.
+- A restriction expressed for one agent (the reviewer cannot write) must be
+  translated for the others, or reported as unsupported — never silently
+  dropped because the syntax differs.
 
 ## Testing Expectations
 
@@ -93,7 +110,8 @@ Add or update tests in `src/tests/` for changes that affect:
 - CakePHP version detection
 - manual/spec parsing, indexing, or search ranking
 - MCP tool inputs/outputs
-- skill or agent installation/update behavior
+- skill, agent or target installation/update behavior
+- per-target file layout, rendering, or MCP registration dialects
 - config defaults, validation, or migration behavior
 
 ## Release Notes

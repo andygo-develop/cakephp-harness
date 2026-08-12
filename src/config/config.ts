@@ -105,15 +105,22 @@ export async function saveConfig(root: string, config: HarnessConfig): Promise<v
 export async function ensureConfig(
   root: string,
   version: CakePhpVersion,
+  options: {
+    /** Coding agents to record, used only when the config is created. */
+    targets?: readonly HarnessConfig['targets'][number][];
+  } = {},
 ): Promise<{ config: HarnessConfig; created: boolean; versionChanged: boolean }> {
   const existing = await loadConfig(root);
 
   if (!existing) {
-    const config = defaultConfig({
-      version: version.version,
-      exactVersion: version.exact,
-      docsLine: version.docsLine,
-    });
+    const config = defaultConfig(
+      {
+        version: version.version,
+        exactVersion: version.exact,
+        docsLine: version.docsLine,
+      },
+      options.targets,
+    );
     await saveConfig(root, config);
     return { config, created: true, versionChanged: false };
   }
