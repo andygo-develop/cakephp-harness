@@ -1,4 +1,4 @@
-# cakephp-harness
+# @andygo.dev/cakephp-harness
 
 A local AI development harness for CakePHP projects.
 
@@ -19,7 +19,7 @@ answering a CakePHP 5.4 question from CakePHP 3.x memory.
 
 ```
 Developer
-    │  npx cakephp-harness setup
+    │  npx @andygo.dev/cakephp-harness setup
     ▼
 CakePHP Harness ── detects version ── installs Skill ── syncs manuals ── indexes ── serves MCP
                                                                                       │
@@ -38,7 +38,15 @@ No native modules, no compilation, no database server.
 
 ```bash
 cd my-cakephp-project
-npx cakephp-harness setup
+npx @andygo.dev/cakephp-harness setup
+```
+
+Or install the CLI once and run the binary:
+
+```bash
+npm install -g @andygo.dev/cakephp-harness
+cd my-cakephp-project
+cakephp-harness setup
 ```
 
 That detects your CakePHP version, installs the Skill, downloads and indexes the
@@ -130,6 +138,10 @@ changed and does no work; `skill install` will not clobber your local edits.
 
 The npm package contains the tooling. Documentation is downloaded locally by
 `manuals sync`, never bundled.
+
+Package name:
+[`@andygo.dev/cakephp-harness`](https://www.npmjs.com/package/@andygo.dev/cakephp-harness).
+The installed CLI binary is still `cakephp-harness`.
 
 ## MCP tools
 
@@ -249,7 +261,7 @@ work; reach for an agent on larger, self-contained tasks.
   "mcpServers": {
     "cakephp-docs": {
       "command": "npx",
-      "args": ["-y", "cakephp-harness", "mcp", "start"]
+      "args": ["-y", "@andygo.dev/cakephp-harness", "mcp", "start"]
     }
   }
 }
@@ -319,7 +331,7 @@ Downloaded documentation is untrusted input:
 ## Programmatic use
 
 ```ts
-import { detectCakePhpVersion, openCorpus, searchManuals } from 'cakephp-harness';
+import { detectCakePhpVersion, openCorpus, searchManuals } from '@andygo.dev/cakephp-harness';
 ```
 
 The version model, config, sync, index, search, MCP server and Skill installer
