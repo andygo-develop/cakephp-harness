@@ -1,0 +1,275 @@
+/**
+ * `cakephp-harness doctor` — one command that answers "is this set up correctly?"
+ *
+ * Every check is performed for real rather than inferred: the MCP checks stand
+ * up the actual server over an in-memory transport, list its tools, and invoke
+ * them. A tool that is registered but returns an error (stale index, version
+ * drift) is a broken tool, and doctor should say so.
+ *
+ * Nothing here throws. A diagnostic command that dies on the first problem is
+ * useless precisely when it is needed, so failures are collected and reported.
+ */
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { access } from 'node:fs/promises';
+import path from 'node:path';
+
+import { harnessPaths, requireCakePhpProject } from '../../cakephp/project.js';
+import { loadConfig, reconcileConfig } from '../../config/config.js';
+import { isHarnessError } from '../../errors.js';
+import { openCorpus } from '../../manuals/corpus.js';
+import { readManualMeta } from '../../manuals/downloader.js';
+import { createMcpContext } from '../../mcp/context.js';
+import { createServer } from '../../mcp/server.js';
+import { skillDirFor } from '../../skill/installer.js';
+import { logger } from '../../logger.js';
+
+export type CheckStatus = 'ok' | 'fail' | 'skip';
+
+export interface DoctorCheck {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  hint?: string;
+}
+
+export interface DoctorReport {
+  checks: DoctorCheck[];
+  ok: boolean;
+}
+
+const MCP_TOOLS = ['search_cakephp_manual', 'get_cakephp_manual', 'search_cakephp_api'] as const;
+
+function messageOf(error: unknown): string {
+  if (isHarnessError(error)) {
+    return error.hint ? `${error.message}\n${error.hint}` : error.message;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function exists(target: string): Promise<boolean> {
+  try {
+    await access(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorReport> {
+  const checks: DoctorCheck[] = [];
+  const add = (id: string, label: string, status: CheckStatus, hint?: string): void => {
+    checks.push({ id, label, status, ...(hint ? { hint } : {}) });
+  };
+
+  /** Marks every remaining check as skipped, so the report stays complete. */
+  const skipRest = (reason: string): DoctorReport => {
+    const done = new Set(checks.map((check) => check.id));
+    for (const [id, label] of [
+      ['version', 'CakePHP version'],
+      ['manuals', 'Manuals synchronized'],
+      ['index', 'Documentation index available'],
+      ['skill', 'CakePHP Skill installed'],
+      ['mcp', 'MCP server available'],
+      ...MCP_TOOLS.map((tool) => [`tool:${tool}`, `${tool} available`]),
+    ] as Array<[string, string]>) {
+      if (!done.has(id)) {
+        add(id, label, 'skip', reason);
+      }
+    }
+    return { checks, ok: checks.every((check) => check.status !== 'fail') };
+  };
+
+  // 1. Project detection.
+  let project;
+  try {
+    project = await requireCakePhpProject(cwd);
+    add('project', 'CakePHP project detected', 'ok');
+  } catch (error) {
+    add('project', 'CakePHP project detected', 'fail', messageOf(error));
+    return skipRest('no CakePHP project');
+  }
+
+  const paths = harnessPaths(project.root);
+
+  // 2. Version, reconciled against the stored config so drift is caught here.
+  let config = await loadConfig(project.root);
+  if (!config) {
+    add('version', `CakePHP version: ${project.version.version}`, 'ok');
+    add('manuals', 'Manuals synchronized', 'fail', 'Not initialised. Run: cakephp-harness setup');
+    return skipRest('not initialised');
+  }
+
+  try {
+    config = await reconcileConfig(project.root, project.version, config);
+    add('version', `CakePHP version: ${config.cakephp.version}`, 'ok');
+  } catch (error) {
+    add('version', `CakePHP version: ${project.version.version}`, 'fail', messageOf(error));
+    return skipRest('CakePHP version does not match the configuration');
+  }
+
+  const docsLine = config.cakephp.docsLine;
+
+  // 3. Manuals on disk.
+  const meta = await readManualMeta(paths.manualMetaFile(docsLine));
+  if (meta && meta.fileCount > 0) {
+    add('manuals', 'Manuals synchronized', 'ok');
+  } else {
+    add(
+      'manuals',
+      'Manuals synchronized',
+      'fail',
+      `No CakePHP ${docsLine} manuals found. Run: cakephp-harness manuals update`,
+    );
+  }
+
+  // 4. Index — opened for real, which is also what enforces version safety.
+  let indexOk = false;
+  try {
+    const corpus = await openCorpus({ root: project.root, config });
+    indexOk = corpus.documentCount > 0;
+    corpus.close();
+    add('index', 'Documentation index available', indexOk ? 'ok' : 'fail');
+  } catch (error) {
+    add('index', 'Documentation index available', 'fail', messageOf(error));
+  }
+
+  // 5. Skill.
+  const skillFile = path.join(skillDirFor(project.root), 'SKILL.md');
+  if (await exists(skillFile)) {
+    add('skill', 'CakePHP Skill installed', 'ok');
+  } else {
+    add('skill', 'CakePHP Skill installed', 'fail', 'Run: cakephp-harness skill install');
+  }
+
+  // 6-9. The MCP server and its tools, exercised rather than assumed.
+  let client: Client | undefined;
+  try {
+    const server = createServer(createMcpContext(project.root));
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    client = new Client({ name: 'cakephp-harness-doctor', version: '1.0.0' });
+    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+    add('mcp', 'MCP server available', 'ok');
+  } catch (error) {
+    add('mcp', 'MCP server available', 'fail', messageOf(error));
+    for (const tool of MCP_TOOLS) {
+      add(`tool:${tool}`, `${tool} available`, 'skip', 'MCP server did not start');
+    }
+    return { checks, ok: checks.every((check) => check.status !== 'fail') };
+  }
+
+  try {
+    const { tools } = await client.listTools();
+    const registered = new Set(tools.map((tool) => tool.name));
+
+    // A documentId from a live search, so get_cakephp_manual can be exercised
+    // with real input instead of one we know will fail.
+    let documentId: string | undefined;
+    if (indexOk && registered.has('search_cakephp_manual')) {
+      const result = await client.callTool({
+        name: 'search_cakephp_manual',
+        arguments: { query: 'middleware', limit: 1 },
+      });
+      const structured = result.structuredContent as
+        | { results?: Array<{ documentId?: string }> }
+        | undefined;
+      documentId = structured?.results?.[0]?.documentId;
+    }
+
+    for (const tool of MCP_TOOLS) {
+      const id = `tool:${tool}`;
+      const label = `${tool} available`;
+
+      if (!registered.has(tool)) {
+        add(id, label, 'fail', 'Tool is not registered by the MCP server');
+        continue;
+      }
+
+      if (!indexOk) {
+        add(id, label, 'skip', 'documentation index unavailable, tool not exercised');
+        continue;
+      }
+
+      const args =
+        tool === 'get_cakephp_manual'
+          ? documentId
+            ? { documentId }
+            : undefined
+          : { query: 'middleware', limit: 1 };
+
+      if (!args) {
+        add(id, label, 'skip', 'no document available to exercise the tool');
+        continue;
+      }
+
+      try {
+        const result = await client.callTool({ name: tool, arguments: args });
+        if (result.isError) {
+          const text = Array.isArray(result.content) ? result.content[0]?.text : undefined;
+          add(id, label, 'fail', String(text ?? 'Tool returned an error'));
+        } else {
+          add(id, label, 'ok');
+        }
+      } catch (error) {
+        add(id, label, 'fail', messageOf(error));
+      }
+    }
+  } catch (error) {
+    for (const tool of MCP_TOOLS) {
+      add(`tool:${tool}`, `${tool} available`, 'fail', messageOf(error));
+    }
+  } finally {
+    await client.close();
+  }
+
+  return { checks, ok: checks.every((check) => check.status !== 'fail') };
+}
+
+export interface DoctorCommandOptions {
+  cwd?: string;
+  json?: boolean;
+}
+
+const SYMBOL: Record<CheckStatus, string> = { ok: '✓', fail: '✗', skip: '·' };
+
+export async function doctorCommand(options: DoctorCommandOptions = {}): Promise<void> {
+  const report = await runDoctor(options.cwd);
+
+  if (options.json) {
+    logger.print(JSON.stringify(report, null, 2));
+  } else {
+    // Skipped checks usually share one cause; printing it against every line
+    // buries the actual failure, so consecutive repeats are collapsed.
+    let lastSkipReason: string | undefined;
+
+    for (const check of report.checks) {
+      logger.print(`${SYMBOL[check.status]} ${check.label}`);
+
+      if (!check.hint || check.status === 'ok') {
+        continue;
+      }
+      if (check.status === 'skip') {
+        if (check.hint === lastSkipReason) {
+          continue;
+        }
+        lastSkipReason = check.hint;
+      }
+
+      for (const line of check.hint.split('\n')) {
+        if (line.trim()) {
+          logger.print(`    ${line.trim()}`);
+        }
+      }
+    }
+
+    if (!report.ok) {
+      logger.print();
+      logger.print('Some checks failed. Fix the items above and re-run:');
+      logger.print('  cakephp-harness doctor');
+    }
+  }
+
+  if (!report.ok) {
+    process.exitCode = 1;
+  }
+}

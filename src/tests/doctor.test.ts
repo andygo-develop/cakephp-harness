@@ -1,0 +1,202 @@
+import { rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { harnessPaths } from '../cakephp/project.js';
+import { runInit } from '../cli/commands/init.js';
+import { doctorCommand, runDoctor, type DoctorReport } from '../cli/commands/doctor.js';
+import { resetConfigCache } from '../config/config.js';
+import { installSkill } from '../skill/installer.js';
+import { cleanupTempDirs, makeIndexedProject, makeProject } from './helpers.js';
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await cleanupTempDirs();
+});
+
+const EXPECTED_ORDER = [
+  'CakePHP project detected',
+  'CakePHP version',
+  'Manuals synchronized',
+  'Documentation index available',
+  'CakePHP Skill installed',
+  'MCP server available',
+  'search_cakephp_manual available',
+  'get_cakephp_manual available',
+  'search_cakephp_api available',
+];
+
+const statusOf = (report: DoctorReport, id: string) =>
+  report.checks.find((check) => check.id === id)?.status;
+
+async function capture(run: () => Promise<void>): Promise<string> {
+  let output = '';
+  const sink = (chunk: unknown): boolean => {
+    output += String(chunk);
+    return true;
+  };
+  vi.spyOn(process.stdout, 'write').mockImplementation(sink as never);
+  vi.spyOn(process.stderr, 'write').mockImplementation(sink as never);
+  try {
+    await run();
+  } finally {
+    vi.restoreAllMocks();
+  }
+  return output;
+}
+
+/** A project with everything in place: config, manuals, index and Skill. */
+async function makeHealthyProject(): Promise<string> {
+  const { root } = await makeIndexedProject({ constraint: '^5.4' });
+  await installSkill({ root });
+  return root;
+}
+
+describe('doctor on a healthy project', () => {
+  it('passes every check', async () => {
+    const report = await runDoctor(await makeHealthyProject());
+
+    expect(report.ok).toBe(true);
+    expect(report.checks.every((check) => check.status === 'ok')).toBe(true);
+  });
+
+  it('reports the nine checks in the documented order', async () => {
+    const report = await runDoctor(await makeHealthyProject());
+
+    expect(report.checks).toHaveLength(9);
+    expect(report.checks.map((check) => check.label.replace(/: .*$/, ''))).toEqual(EXPECTED_ORDER);
+  });
+
+  it('prints the expected ✓ lines', async () => {
+    const root = await makeHealthyProject();
+    const output = await capture(() => doctorCommand({ cwd: root }));
+
+    expect(output).toContain('✓ CakePHP project detected');
+    expect(output).toContain('✓ CakePHP version: 5.4');
+    expect(output).toContain('✓ Manuals synchronized');
+    expect(output).toContain('✓ Documentation index available');
+    expect(output).toContain('✓ CakePHP Skill installed');
+    expect(output).toContain('✓ MCP server available');
+    expect(output).toContain('✓ search_cakephp_manual available');
+    expect(output).toContain('✓ get_cakephp_manual available');
+    expect(output).toContain('✓ search_cakephp_api available');
+    expect(output).not.toContain('✗');
+  });
+
+  it('leaves the exit code alone when healthy', async () => {
+    const root = await makeHealthyProject();
+    process.exitCode = undefined;
+
+    await capture(() => doctorCommand({ cwd: root }));
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('emits machine-readable JSON', async () => {
+    const root = await makeHealthyProject();
+    const output = await capture(() => doctorCommand({ cwd: root, json: true }));
+    const report = JSON.parse(output) as DoctorReport;
+
+    expect(report.ok).toBe(true);
+    expect(report.checks).toHaveLength(9);
+  });
+});
+
+describe('doctor on a broken project', () => {
+  it('fails the first check outside a CakePHP project and skips the rest', async () => {
+    const root = await makeProject({ nonCakePhp: true });
+    const report = await runDoctor(root);
+
+    expect(report.ok).toBe(false);
+    expect(statusOf(report, 'project')).toBe('fail');
+    expect(report.checks).toHaveLength(9);
+    expect(report.checks.slice(1).every((check) => check.status === 'skip')).toBe(true);
+  });
+
+  it('does not throw when there is no project — it reports', async () => {
+    const root = await makeProject({ nonCakePhp: true });
+    await expect(runDoctor(root)).resolves.toBeDefined();
+  });
+
+  it('tells an uninitialised project to run setup', async () => {
+    const root = await makeProject({ constraint: '^5.4' });
+    const report = await runDoctor(root);
+
+    expect(statusOf(report, 'project')).toBe('ok');
+    expect(statusOf(report, 'version')).toBe('ok');
+    expect(statusOf(report, 'manuals')).toBe('fail');
+    expect(report.checks.find((check) => check.id === 'manuals')?.hint).toContain(
+      'cakephp-harness setup',
+    );
+  });
+
+  it('flags missing manuals and index but still starts the MCP server', async () => {
+    const root = await makeProject({ constraint: '^5.4' });
+    await runInit(root);
+    const report = await runDoctor(root);
+
+    expect(statusOf(report, 'manuals')).toBe('fail');
+    expect(statusOf(report, 'index')).toBe('fail');
+    // The server deliberately starts without an index so its tools can explain why.
+    expect(statusOf(report, 'mcp')).toBe('ok');
+    expect(statusOf(report, 'tool:search_cakephp_manual')).toBe('skip');
+  });
+
+  it('flags a missing Skill without affecting the other checks', async () => {
+    const { root } = await makeIndexedProject({ constraint: '^5.4' });
+    const report = await runDoctor(root);
+
+    expect(statusOf(report, 'skill')).toBe('fail');
+    expect(statusOf(report, 'index')).toBe('ok');
+    expect(statusOf(report, 'tool:search_cakephp_manual')).toBe('ok');
+    expect(report.ok).toBe(false);
+  });
+
+  it('catches version drift at the version check', async () => {
+    const root = await makeHealthyProject();
+    await writeFile(
+      path.join(root, 'composer.json'),
+      JSON.stringify({ name: 'acme/blog', require: { 'cakephp/cakephp': '^6.0' } }, null, 2),
+    );
+    await rm(path.join(root, 'composer.lock'), { force: true });
+    resetConfigCache();
+
+    const report = await runDoctor(root);
+
+    expect(statusOf(report, 'version')).toBe('fail');
+    expect(report.checks.find((check) => check.id === 'version')?.hint).toContain(
+      'Refusing to use CakePHP 5.x documentation',
+    );
+    expect(statusOf(report, 'index')).toBe('skip');
+  });
+
+  it('fails when the index file has been deleted', async () => {
+    const root = await makeHealthyProject();
+    await rm(harnessPaths(root).indexFile, { force: true });
+
+    const report = await runDoctor(root);
+
+    expect(statusOf(report, 'index')).toBe('fail');
+    expect(report.checks.find((check) => check.id === 'index')?.hint).toContain(
+      'cakephp-harness manuals update',
+    );
+  });
+
+  it('sets a non-zero exit code and explains what to do', async () => {
+    const root = await makeProject({ nonCakePhp: true });
+    process.exitCode = undefined;
+
+    const output = await capture(() => doctorCommand({ cwd: root }));
+
+    expect(process.exitCode).toBe(1);
+    expect(output).toContain('Some checks failed');
+    process.exitCode = undefined;
+  });
+
+  it('collapses a repeated skip reason instead of printing it nine times', async () => {
+    const root = await makeProject({ nonCakePhp: true });
+    const output = await capture(() => doctorCommand({ cwd: root }));
+
+    expect(output.split('no CakePHP project').length - 1).toBe(1);
+    process.exitCode = undefined;
+  });
+});

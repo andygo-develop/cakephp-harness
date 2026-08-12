@@ -1,0 +1,195 @@
+/**
+ * Shared installer for the template sets this package ships (the Skill and the
+ * agent definition).
+ *
+ * Installation is idempotent and non-destructive. A manifest records the hash
+ * of every file as written, which lets a later run tell three cases apart:
+ *
+ *   - file matches the template            → nothing to do
+ *   - file matches the manifest            → untouched by the user, safe to update
+ *   - file matches neither                 → locally edited, left alone
+ *
+ * That last case is the important one: a developer who has tuned a Skill or an
+ * agent for their project should never lose that work to a routine update.
+ */
+import { createHash } from 'node:crypto';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { HarnessError } from '../errors.js';
+
+export const MANIFEST_FILE = '.cakephp-harness-manifest.json';
+
+export interface TemplateInstallResult {
+  targetDir: string;
+  added: string[];
+  updated: string[];
+  unchanged: string[];
+  /** Locally modified files that were preserved rather than overwritten. */
+  skipped: string[];
+}
+
+interface Manifest {
+  templateSet: string;
+  installedAt: string;
+  files: Record<string, string>;
+}
+
+export function hashContent(content: string): string {
+  return createHash('sha256').update(content, 'utf8').digest('hex').slice(0, 40);
+}
+
+/**
+ * Absolute path to a directory under `src/templates/` in the installed package.
+ *
+ * Templates are Markdown, so they are not compiled — they ship straight from
+ * the source tree (see `files` in package.json) and stay at `src/templates`
+ * whether the caller is the built `dist/` code or the TypeScript sources under
+ * test. Both live two levels below the package root, so the same relative walk
+ * works in either case.
+ */
+export function packageTemplateDir(...segments: string[]): string {
+  // dist/install/… or src/install/… -> package root is two levels up.
+  const packageRoot = fileURLToPath(new URL('../..', import.meta.url));
+  return path.join(packageRoot, 'src', 'templates', ...segments);
+}
+
+/** Lists template files relative to the template root, in a stable order. */
+export async function listTemplateFiles(root: string, prefix = ''): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(path.join(root, prefix), { withFileTypes: true });
+  } catch (cause) {
+    throw new HarnessError('The bundled cakephp-harness templates could not be found.', {
+      hint: `Expected them at:\n\n  ${root}\n\nReinstall the package with:\n\n  npm install -g cakephp-harness`,
+      cause,
+    });
+  }
+
+  const files: string[] = [];
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+
+    if (entry.isDirectory()) {
+      files.push(...(await listTemplateFiles(root, relative)));
+    } else if (entry.isFile()) {
+      files.push(relative);
+    }
+  }
+
+  return files;
+}
+
+export async function readTemplate(root: string, relativePath: string): Promise<string> {
+  return readFile(path.join(root, relativePath), 'utf8');
+}
+
+/**
+ * Substitutes `{{TOKEN}}` placeholders.
+ *
+ * Rendering happens before hashing, so the manifest records what was actually
+ * written. Changing a substituted value (for example renaming the MCP server)
+ * therefore shows up as a normal template update rather than as a local edit.
+ */
+export function render(content: string, replacements: Record<string, string> = {}): string {
+  return content.replace(/\{\{(\w+)\}\}/g, (match, token: string) =>
+    Object.hasOwn(replacements, token) ? replacements[token]! : match,
+  );
+}
+
+export interface InstallTemplateSetOptions {
+  /** Directory holding the templates, inside the package. */
+  sourceDir: string;
+  /** Directory to install into. */
+  targetDir: string;
+  /** Where the manifest lives (defaults to `<targetDir>/<MANIFEST_FILE>`). */
+  manifestFile?: string;
+  /** Name recorded in the manifest, for diagnostics. */
+  templateSet: string;
+  /** `{{TOKEN}}` values substituted into every template. */
+  replacements?: Record<string, string>;
+  /** Only install these template-relative paths (defaults to all). */
+  only?: readonly string[];
+  /** Overwrite locally modified files. */
+  force?: boolean;
+}
+
+export async function installTemplateSet(
+  options: InstallTemplateSetOptions,
+): Promise<TemplateInstallResult> {
+  const manifestFile = options.manifestFile ?? path.join(options.targetDir, MANIFEST_FILE);
+  const all = await listTemplateFiles(options.sourceDir);
+  const templates = options.only ? all.filter((file) => options.only!.includes(file)) : all;
+
+  let manifest: Manifest | undefined;
+  try {
+    manifest = JSON.parse(await readFile(manifestFile, 'utf8')) as Manifest;
+  } catch {
+    manifest = undefined;
+  }
+
+  const result: TemplateInstallResult = {
+    targetDir: options.targetDir,
+    added: [],
+    updated: [],
+    unchanged: [],
+    skipped: [],
+  };
+  const nextFiles: Record<string, string> = { ...(manifest?.files ?? {}) };
+
+  for (const relative of templates) {
+    const content = render(await readTemplate(options.sourceDir, relative), options.replacements);
+    const templateHash = hashContent(content);
+    const target = path.join(options.targetDir, relative);
+
+    let current: string | undefined;
+    try {
+      current = await readFile(target, 'utf8');
+    } catch {
+      current = undefined;
+    }
+
+    if (current === undefined) {
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, content, 'utf8');
+      result.added.push(relative);
+      nextFiles[relative] = templateHash;
+      continue;
+    }
+
+    const currentHash = hashContent(current);
+
+    if (currentHash === templateHash) {
+      result.unchanged.push(relative);
+      nextFiles[relative] = templateHash;
+      continue;
+    }
+
+    const recordedHash = manifest?.files[relative];
+    const locallyModified = recordedHash !== undefined && recordedHash !== currentHash;
+
+    if (locallyModified && !options.force) {
+      result.skipped.push(relative);
+      // Keep the recorded hash so the file stays recognised as user-owned.
+      nextFiles[relative] = recordedHash;
+      continue;
+    }
+
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, content, 'utf8');
+    result.updated.push(relative);
+    nextFiles[relative] = templateHash;
+  }
+
+  const nextManifest: Manifest = {
+    templateSet: options.templateSet,
+    installedAt: new Date().toISOString(),
+    files: nextFiles,
+  };
+
+  await mkdir(path.dirname(manifestFile), { recursive: true });
+  await writeFile(manifestFile, `${JSON.stringify(nextManifest, null, 2)}\n`, 'utf8');
+
+  return result;
+}
