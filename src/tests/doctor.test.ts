@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { harnessPaths } from '../cakephp/project.js';
 import { runInit } from '../cli/commands/init.js';
-import { doctorCommand, runDoctor, type DoctorReport } from '../cli/commands/doctor.js';
+import {
+  DOCTOR_COMMANDS,
+  doctorCommand,
+  runDoctor,
+  type DoctorReport,
+} from '../cli/commands/doctor.js';
 import { resetConfigCache } from '../config/config.js';
 import { installSkill } from '../skill/installer.js';
 import { cleanupTempDirs, makeIndexedProject, makeProject } from './helpers.js';
@@ -60,6 +65,32 @@ describe('doctor on a healthy project', () => {
     expect(report.checks.every((check) => check.status === 'ok')).toBe(true);
   });
 
+  it('includes every public command in the report', async () => {
+    const report = await runDoctor(await makeHealthyProject());
+
+    expect(report.commands).toEqual(DOCTOR_COMMANDS);
+    expect(report.commands.map((command) => command.command)).toEqual([
+      'cakephp-harness setup',
+      'cakephp-harness doctor',
+      'cakephp-harness init',
+      'cakephp-harness manuals sync',
+      'cakephp-harness manuals index',
+      'cakephp-harness manuals update',
+      'cakephp-harness manuals search <query>',
+      'cakephp-harness manuals status',
+      'cakephp-harness manuals versions',
+      'cakephp-harness specs index',
+      'cakephp-harness specs search <query>',
+      'cakephp-harness specs status',
+      'cakephp-harness skill install',
+      'cakephp-harness skill update',
+      'cakephp-harness agent install',
+      'cakephp-harness agent update',
+      'cakephp-harness mcp start',
+      'cakephp-harness mcp status',
+    ]);
+  });
+
   it('reports the nine checks in the documented order', async () => {
     const report = await runDoctor(await makeHealthyProject());
 
@@ -80,6 +111,10 @@ describe('doctor on a healthy project', () => {
     expect(output).toContain('✓ search_cakephp_manual available');
     expect(output).toContain('✓ get_cakephp_manual available');
     expect(output).toContain('✓ search_cakephp_api available');
+    expect(output).toContain('Available commands:');
+    expect(output).toContain('cakephp-harness setup');
+    expect(output).toContain('cakephp-harness specs search <query>');
+    expect(output).toContain('cakephp-harness mcp status');
     expect(output).not.toContain('✗');
   });
 
@@ -98,6 +133,7 @@ describe('doctor on a healthy project', () => {
 
     expect(report.ok).toBe(true);
     expect(report.checks).toHaveLength(9);
+    expect(report.commands).toEqual(DOCTOR_COMMANDS);
   });
 });
 

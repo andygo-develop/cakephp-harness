@@ -1,6 +1,6 @@
 {
   "name": "@andygo.dev/cakephp-harness",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local AI development harness for CakePHP projects: version-aware manual sync, SQLite/FTS5 search, a CakePHP Claude Code Skill, and an MCP server.",
   "keywords": [
     "cakephp",

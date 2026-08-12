@@ -84,20 +84,42 @@ cakephp-harness doctor
 ✓ search_cakephp_manual available
 ✓ get_cakephp_manual available
 ✓ search_cakephp_api available
+
+Available commands:
+  cakephp-harness setup                       Run the full idempotent setup flow
+  cakephp-harness doctor                      Check setup health and list available commands
+  cakephp-harness init                        Detect the project and create .cakephp-harness/
+  cakephp-harness manuals sync                Download the official CakePHP manuals
+  cakephp-harness manuals index               Build the manual search index
+  cakephp-harness manuals update              Sync manuals and update the index
+  cakephp-harness manuals search <query>      Search the CakePHP manuals
+  cakephp-harness manuals status              Show synchronized and indexed manual status
+  cakephp-harness manuals versions            List documentation lines and local status
+  cakephp-harness specs index                 Index this project's own specs
+  cakephp-harness specs search <query>        Search this project's own specs
+  cakephp-harness specs status                Show project spec search status
+  cakephp-harness skill install               Install the CakePHP Skill
+  cakephp-harness skill update                Update the CakePHP Skill
+  cakephp-harness agent install               Install the CakePHP agents
+  cakephp-harness agent update                Update the CakePHP agents
+  cakephp-harness mcp start                   Run the MCP server on stdio
+  cakephp-harness mcp status                  Show MCP registration and readiness
 ```
 
 The MCP checks are not assertions — `doctor` stands the server up over an
 in-memory transport, lists its tools and calls them, so a tool that is
 registered but broken (stale index, version drift) is reported as broken.
 Failures print the command that fixes them, and the exit code is non-zero,
-which makes it usable as a CI gate. `--json` emits the full report.
+which makes it usable as a CI gate. `doctor` also prints the complete command
+catalog so it doubles as command discovery. `--json` emits the full report,
+including the command catalog.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `setup` | Everything below, in one idempotent command |
-| `doctor` | Check the whole setup end to end (`--json`) |
+| `doctor` | Check setup health and list available commands (`--json`) |
 | `init` | Detect the project and create `.cakephp-harness/` (no downloads) |
 | `manuals sync` | Download the official manuals for your version |
 | `manuals index` | Build the SQLite/FTS5 search index |

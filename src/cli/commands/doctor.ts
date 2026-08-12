@@ -33,12 +33,47 @@ export interface DoctorCheck {
   hint?: string;
 }
 
+export interface DoctorCommandInfo {
+  command: string;
+  description: string;
+}
+
 export interface DoctorReport {
   checks: DoctorCheck[];
+  commands: DoctorCommandInfo[];
   ok: boolean;
 }
 
 const MCP_TOOLS = ['search_cakephp_manual', 'get_cakephp_manual', 'search_cakephp_api'] as const;
+
+export const DOCTOR_COMMANDS: DoctorCommandInfo[] = [
+  { command: 'cakephp-harness setup', description: 'Run the full idempotent setup flow' },
+  { command: 'cakephp-harness doctor', description: 'Check setup health and list available commands' },
+  { command: 'cakephp-harness init', description: 'Detect the project and create .cakephp-harness/' },
+  { command: 'cakephp-harness manuals sync', description: 'Download the official CakePHP manuals' },
+  { command: 'cakephp-harness manuals index', description: 'Build the manual search index' },
+  { command: 'cakephp-harness manuals update', description: 'Sync manuals and update the index' },
+  { command: 'cakephp-harness manuals search <query>', description: 'Search the CakePHP manuals' },
+  { command: 'cakephp-harness manuals status', description: 'Show synchronized and indexed manual status' },
+  { command: 'cakephp-harness manuals versions', description: 'List documentation lines and local status' },
+  { command: 'cakephp-harness specs index', description: "Index this project's own specs" },
+  { command: 'cakephp-harness specs search <query>', description: "Search this project's own specs" },
+  { command: 'cakephp-harness specs status', description: 'Show project spec search status' },
+  { command: 'cakephp-harness skill install', description: 'Install the CakePHP Skill' },
+  { command: 'cakephp-harness skill update', description: 'Update the CakePHP Skill' },
+  { command: 'cakephp-harness agent install', description: 'Install the CakePHP agents' },
+  { command: 'cakephp-harness agent update', description: 'Update the CakePHP agents' },
+  { command: 'cakephp-harness mcp start', description: 'Run the MCP server on stdio' },
+  { command: 'cakephp-harness mcp status', description: 'Show MCP registration and readiness' },
+];
+
+function doctorReport(checks: DoctorCheck[]): DoctorReport {
+  return {
+    checks,
+    commands: [...DOCTOR_COMMANDS],
+    ok: checks.every((check) => check.status !== 'fail'),
+  };
+}
 
 function messageOf(error: unknown): string {
   if (isHarnessError(error)) {
@@ -77,7 +112,7 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
         add(id, label, 'skip', reason);
       }
     }
-    return { checks, ok: checks.every((check) => check.status !== 'fail') };
+    return doctorReport(checks);
   };
 
   // 1. Project detection.
@@ -155,7 +190,7 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
     for (const tool of MCP_TOOLS) {
       add(`tool:${tool}`, `${tool} available`, 'skip', 'MCP server did not start');
     }
-    return { checks, ok: checks.every((check) => check.status !== 'fail') };
+    return doctorReport(checks);
   }
 
   try {
@@ -222,7 +257,7 @@ export async function runDoctor(cwd: string = process.cwd()): Promise<DoctorRepo
     await client.close();
   }
 
-  return { checks, ok: checks.every((check) => check.status !== 'fail') };
+  return doctorReport(checks);
 }
 
 export interface DoctorCommandOptions {
@@ -260,6 +295,12 @@ export async function doctorCommand(options: DoctorCommandOptions = {}): Promise
           logger.print(`    ${line.trim()}`);
         }
       }
+    }
+
+    logger.print();
+    logger.print('Available commands:');
+    for (const command of report.commands) {
+      logger.print(`  ${command.command.padEnd(43)} ${command.description}`);
     }
 
     if (!report.ok) {

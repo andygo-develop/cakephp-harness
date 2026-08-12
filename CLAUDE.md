@@ -41,6 +41,10 @@ node ./bin/cakephp-harness.js --help
 node ./bin/cakephp-harness.js doctor --help
 ```
 
+`cakephp-harness doctor` is both the setup health check and the command
+discovery entrypoint. Keep its command catalog current whenever adding,
+removing, or renaming CLI commands.
+
 ## Repository Layout
 
 - `bin/cakephp-harness.js` - executable CLI entrypoint.
