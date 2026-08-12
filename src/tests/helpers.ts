@@ -7,11 +7,11 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { harnessPaths } from '../cakephp/project.js';
-import { ensureConfig, resetConfigCache } from '../config/config.js';
-import { buildVersion } from '../cakephp/version.js';
-import { indexManuals } from '../manuals/indexer.js';
-import { ManualRepository } from '../manuals/repository.js';
+import { harnessPaths } from '../cli/cakephp/project.js';
+import { ensureConfig, resetConfigCache } from '../generators/config-generator/config.js';
+import { buildVersion } from '../cli/cakephp/version.js';
+import { indexManuals } from '../rags/manuals/indexer.js';
+import { ManualRepository } from '../rags/manuals/repository.js';
 
 const createdDirs: string[] = [];
 

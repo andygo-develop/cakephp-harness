@@ -1,9 +1,9 @@
 /**
  * Shared command setup: locate the project, load its config, resolve paths.
  */
-import { harnessPaths, requireCakePhpProject, type CakePhpProject, type HarnessPaths } from '../cakephp/project.js';
-import { loadConfig, reconcileConfig, requireConfig } from '../config/config.js';
-import type { HarnessConfig } from '../config/schema.js';
+import { harnessPaths, requireCakePhpProject, type CakePhpProject, type HarnessPaths } from './cakephp/project.js';
+import { loadConfig, reconcileConfig, requireConfig } from '../generators/config-generator/config.js';
+import type { HarnessConfig } from '../generators/config-generator/schema.js';
 
 export interface CommandContext {
   project: CakePhpProject;

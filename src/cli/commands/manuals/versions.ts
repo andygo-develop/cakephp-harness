@@ -7,9 +7,9 @@
  */
 import { access } from 'node:fs/promises';
 
-import { docsLineForMajor, SUPPORTED_MAJORS } from '../../../cakephp/version.js';
-import { readManualMeta } from '../../../manuals/downloader.js';
-import { ManualRepository } from '../../../manuals/repository.js';
+import { docsLineForMajor, SUPPORTED_MAJORS } from '../../cakephp/version.js';
+import { readManualMeta } from '../../../rags/manuals/downloader.js';
+import { ManualRepository } from '../../../rags/manuals/repository.js';
 import { logger } from '../../../logger.js';
 import { loadContext } from '../../context.js';
 

@@ -11,9 +11,9 @@ import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { AGENT_NAMES, agentsDirFor } from '../agent/installer.js';
-import { harnessPaths } from '../cakephp/project.js';
-import { loadConfig, resetConfigCache, updateConfig } from '../config/config.js';
+import { AGENT_NAMES, agentsDirFor } from '../generators/agent/installer.js';
+import { harnessPaths } from '../cli/cakephp/project.js';
+import { loadConfig, resetConfigCache, updateConfig } from '../generators/config-generator/config.js';
 import { agentInstallCommand } from '../cli/commands/agent/install.js';
 import { initCommand, runInit } from '../cli/commands/init.js';
 import { indexCommand } from '../cli/commands/manuals';
@@ -23,7 +23,7 @@ import { versionsCommand } from '../cli/commands/manuals/versions.js';
 import { mcpStatusCommand } from '../cli/commands/mcp/status.js';
 import { setupCommand } from '../cli/commands/setup.js';
 import { skillInstallCommand } from '../cli/commands/skill/install.js';
-import { skillDirFor } from '../skill/installer.js';
+import { skillDirFor } from '../generators/skill/installer.js';
 import { cleanupTempDirs, makeIndexedProject, makeProject, writeFixtureManuals } from './helpers.js';
 
 afterEach(async () => {

@@ -1,10 +1,10 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { harnessPaths } from '../cakephp/project.js';
-import { buildVersion } from '../cakephp/version.js';
-import { ensureConfig, loadConfig, requireConfig, resetConfigCache, updateConfig } from '../config/config.js';
-import { CURRENT_CONFIG_VERSION } from '../config/schema.js';
+import { harnessPaths } from '../cli/cakephp/project.js';
+import { buildVersion } from '../cli/cakephp/version.js';
+import { ensureConfig, loadConfig, requireConfig, resetConfigCache, updateConfig } from '../generators/config-generator/config.js';
+import { CURRENT_CONFIG_VERSION } from '../generators/config-generator/schema.js';
 import { cleanupTempDirs, makeProject } from './helpers.js';
 
 const v54 = buildVersion({ major: 5, minor: 4 }, 'composer.lock', '5.4.2');

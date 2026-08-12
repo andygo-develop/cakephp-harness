@@ -4,7 +4,7 @@
  * Low-level on purpose: it syncs and stops. `manuals update` is the command
  * developers normally want.
  */
-import { syncManuals, type SyncResult } from '../../../manuals/downloader.js';
+import { syncManuals, type SyncResult } from '../../../rags/manuals/downloader.js';
 import { logger } from '../../../logger.js';
 import { loadContext } from '../../context.js';
 

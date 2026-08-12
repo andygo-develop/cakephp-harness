@@ -9,10 +9,10 @@
  * what is left behind so removing them by hand is a one-liner.
  */
 import { logger } from '../../../logger.js';
-import { updateConfig } from '../../../config/config.js';
+import { updateConfig } from '../../../generators/config-generator/config.js';
 import { loadContext } from '../../context.js';
 import { instructionsLocation, rolesLocation } from './report.js';
-import { parseTargetIds, TARGETS } from '../../../targets/registry.js';
+import { parseTargetIds, TARGETS } from '../../../generators/targets/registry.js';
 import { HarnessError } from '../../../errors.js';
 
 export interface TargetsRemoveOptions {

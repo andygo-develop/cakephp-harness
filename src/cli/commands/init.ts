@@ -4,11 +4,11 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import { harnessPaths, requireCakePhpProject } from '../../cakephp/project.js';
-import { ensureConfig } from '../../config/config.js';
+import { harnessPaths, requireCakePhpProject } from '../cakephp/project.js';
+import { ensureConfig } from '../../generators/config-generator/config.js';
 import { logger } from '../../logger.js';
-import { detectTargets, TARGETS } from '../../targets/registry.js';
-import type { TargetId } from '../../targets/types.js';
+import { detectTargets, TARGETS } from '../../generators/targets/registry.js';
+import type { TargetId } from '../../generators/targets/types.js';
 
 export interface InitResult {
   root: string;

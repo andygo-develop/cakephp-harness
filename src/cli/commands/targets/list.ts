@@ -2,12 +2,12 @@
  * `cakephp-harness targets list` — which coding agents this project is set up
  * for, which ones it looks like the team also uses, and what each one has.
  */
-import { requireCakePhpProject } from '../../../cakephp/project.js';
-import { loadConfig } from '../../../config/config.js';
+import { requireCakePhpProject } from '../../cakephp/project.js';
+import { loadConfig } from '../../../generators/config-generator/config.js';
 import { logger } from '../../../logger.js';
-import { inspectTargetRegistration } from '../../../targets/mcp.js';
-import { ALL_TARGETS, detectTargets } from '../../../targets/registry.js';
-import type { TargetId } from '../../../targets/types.js';
+import { inspectTargetRegistration } from '../../../generators/targets/mcp.js';
+import { ALL_TARGETS, detectTargets } from '../../../generators/targets/registry.js';
+import type { TargetId } from '../../../generators/targets/types.js';
 
 export interface TargetListEntry {
   id: TargetId;

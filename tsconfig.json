@@ -16,5 +16,7 @@
     "rootDir": "src"
   },
   "include": ["src"],
-  "exclude": ["src/tests", "src/templates"]
+  "exclude": ["src/tests",
+    "src/generators/templates"
+  ]
 }

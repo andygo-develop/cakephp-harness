@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { harnessPaths } from '../cakephp/project.js';
-import { indexManuals } from '../manuals/indexer.js';
-import { ManualRepository } from '../manuals/repository.js';
-import { buildMatchExpression, searchManuals, tokenizeQuery } from '../manuals/search.js';
+import { harnessPaths } from '../cli/cakephp/project.js';
+import { indexManuals } from '../rags/manuals/indexer.js';
+import { ManualRepository } from '../rags/manuals/repository.js';
+import { buildMatchExpression, searchManuals, tokenizeQuery } from '../rags/manuals/search.js';
 import { cleanupTempDirs, makeIndexedProject } from './helpers.js';
 
 afterEach(cleanupTempDirs);

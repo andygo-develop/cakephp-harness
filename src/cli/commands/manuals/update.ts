@@ -2,7 +2,7 @@
  * `cakephp-harness manuals update` — the everyday command: sync, then index
  * only what actually changed.
  */
-import { ManualRepository } from '../../../manuals/repository.js';
+import { ManualRepository } from '../../../rags/manuals/repository.js';
 import { logger } from '../../../logger.js';
 import { loadContext } from '../../context.js';
 import { runIndex, reportIndexResult } from './index.js';

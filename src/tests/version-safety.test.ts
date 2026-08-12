@@ -5,10 +5,10 @@
 import { rm } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { harnessPaths } from '../cakephp/project.js';
+import { harnessPaths } from '../cli/cakephp/project.js';
 import { loadContext } from '../cli/context.js';
-import { requireConfig, resetConfigCache } from '../config/config.js';
-import { openCorpus } from '../manuals/corpus.js';
+import { requireConfig, resetConfigCache } from '../generators/config-generator/config.js';
+import { openCorpus } from '../rags/manuals/corpus.js';
 import { createMcpContext } from '../mcp/context.js';
 import { runSearchTool } from '../mcp/tools/search-manual.js';
 import { cleanupTempDirs, makeIndexedProject } from './helpers.js';

@@ -1,9 +1,9 @@
 /**
  * `cakephp-harness manuals search <query>` — human-readable BM25 search.
  */
-import { openCorpus } from '../../../manuals/corpus.js';
-import { toExcerpt } from '../../../manuals/normalizer.js';
-import { searchManuals, type SearchOutcome } from '../../../manuals/search.js';
+import { openCorpus } from '../../../rags/manuals/corpus.js';
+import { toExcerpt } from '../../../rags/manuals/normalizer.js';
+import { searchManuals, type SearchOutcome } from '../../../rags/manuals/search.js';
 import { logger } from '../../../logger.js';
 import { loadContext } from '../../context.js';
 

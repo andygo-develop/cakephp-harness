@@ -6,13 +6,13 @@ import { specsIndexCommand, runSpecsIndex } from '../cli/commands/specs/index.js
 import { specsSearchCommand } from '../cli/commands/specs/search.js';
 import { collectSpecsStatus, specsStatusCommand } from '../cli/commands/specs/status.js';
 import { runInit } from '../cli/commands/init.js';
-import { loadConfig, resetConfigCache, updateConfig } from '../config/config.js';
+import { loadConfig, resetConfigCache, updateConfig } from '../generators/config-generator/config.js';
 import { createMcpContext } from '../mcp/context.js';
 import { runGetSpecTool, runSearchSpecsTool } from '../mcp/tools/search-specs.js';
 import { runSearchTool } from '../mcp/tools/search-manual.js';
-import { discoverSpecFiles, globToRegExp } from '../specs/discovery.js';
-import { parseSpec, sectionForSpecPath } from '../specs/parser.js';
-import { specIndexFile } from '../specs/search.js';
+import { discoverSpecFiles, globToRegExp } from '../rags/specs/discovery.js';
+import { parseSpec, sectionForSpecPath } from '../rags/specs/parser.js';
+import { specIndexFile } from '../rags/specs/search.js';
 import { cleanupTempDirs, makeIndexedProject, makeProject } from './helpers.js';
 
 afterEach(async () => {

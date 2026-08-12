@@ -2,8 +2,8 @@
  * `cakephp-harness specs search <query>` — search the project's own specs.
  */
 import { logger } from '../../../logger.js';
-import { toExcerpt } from '../../../manuals/normalizer.js';
-import { openSpecCorpus, searchSpecs, type SpecSearchOutcome } from '../../../specs/search.js';
+import { toExcerpt } from '../../../rags/manuals/normalizer.js';
+import { openSpecCorpus, searchSpecs, type SpecSearchOutcome } from '../../../rags/specs/search.js';
 import { loadContext } from '../../context.js';
 
 export interface SpecsSearchOptions {

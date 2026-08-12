@@ -9,11 +9,11 @@
  * outside `.cakephp-harness/` and the agents' own directories are the MCP
  * registrations, which ask first — once per agent.
  */
-import { AGENT_NAMES } from '../../agent/installer.js';
-import { updateConfig } from '../../config/config.js';
+import { AGENT_NAMES } from '../../generators/agent/installer.js';
+import { updateConfig } from '../../generators/config-generator/config.js';
 import { logger } from '../../logger.js';
-import { installTargets } from '../../targets/install.js';
-import { parseTargetIds, TARGETS } from '../../targets/registry.js';
+import { installTargets } from '../../generators/targets/install.js';
+import { parseTargetIds, TARGETS } from '../../generators/targets/registry.js';
 import { loadContext } from '../context.js';
 import { runInit } from './init.js';
 import { reportIndexResult, runIndex } from './manuals/index.js';

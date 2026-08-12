@@ -10,22 +10,22 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AGENT_NAMES } from '../agent/installer.js';
-import { buildVersion } from '../cakephp/version.js';
-import { ensureConfig, loadConfig } from '../config/config.js';
-import { installTarget, installTargets, targetManifestFile } from '../targets/install.js';
+import { AGENT_NAMES } from '../generators/agent/installer.js';
+import { buildVersion } from '../cli/cakephp/version.js';
+import { ensureConfig, loadConfig } from '../generators/config-generator/config.js';
+import { installTarget, installTargets, targetManifestFile } from '../generators/targets/install.js';
 import {
   fileCohort,
   instructionsBody,
   instructionsInstalled,
   SHARED_REFERENCES_DIR,
   SHARED_ROLES_DIR,
-} from '../targets/instructions.js';
-import { findBlock, removeManagedBlock } from '../targets/managed-block.js';
-import { inspectTargetRegistration, registerTargetServer } from '../targets/mcp.js';
-import { opencodeTools, tomlString } from '../targets/roles.js';
-import { detectTargets, parseTargetIds, requireTarget, TARGETS } from '../targets/registry.js';
-import { TARGET_IDS, type TargetId } from '../targets/types.js';
+} from '../generators/targets/instructions.js';
+import { findBlock, removeManagedBlock } from '../generators/targets/managed-block.js';
+import { inspectTargetRegistration, registerTargetServer } from '../generators/targets/mcp.js';
+import { opencodeTools, tomlString } from '../generators/targets/roles.js';
+import { detectTargets, parseTargetIds, requireTarget, TARGETS } from '../generators/targets/registry.js';
+import { TARGET_IDS, type TargetId } from '../generators/targets/types.js';
 import { cleanupTempDirs, makeProject } from './helpers.js';
 
 afterEach(cleanupTempDirs);
@@ -122,7 +122,7 @@ describe('config targets', () => {
 
 /** The config module caches raw files by root; drop it between assertions. */
 async function cleanupCache(): Promise<void> {
-  const { resetConfigCache } = await import('../config/config.js');
+  const { resetConfigCache } = await import('../generators/config-generator/config.js');
   resetConfigCache();
 }
 
@@ -464,7 +464,7 @@ describe('the two corpora stay separate', () => {
     await install(root, ['codex', 'gemini', 'cursor', 'opencode']);
     const config = (await loadConfig(root))!;
 
-    const { discoverSpecFiles } = await import('../specs/discovery.js');
+    const { discoverSpecFiles } = await import('../rags/specs/discovery.js');
     const { files } = await discoverSpecFiles({
       root,
       include: config.specs.include,
@@ -485,7 +485,7 @@ describe('the two corpora stay separate', () => {
     await writeFile(path.join(root, 'docs/billing.md'), '# Billing\n\nInvoice rules.\n');
 
     const config = (await loadConfig(root))!;
-    const { discoverSpecFiles } = await import('../specs/discovery.js');
+    const { discoverSpecFiles } = await import('../rags/specs/discovery.js');
     const { files } = await discoverSpecFiles({
       root,
       include: config.specs.include,

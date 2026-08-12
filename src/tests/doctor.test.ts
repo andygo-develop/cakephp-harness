@@ -2,7 +2,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { harnessPaths } from '../cakephp/project.js';
+import { harnessPaths } from '../cli/cakephp/project.js';
 import { runInit } from '../cli/commands/init.js';
 import {
   DOCTOR_COMMANDS,
@@ -10,8 +10,8 @@ import {
   runDoctor,
   type DoctorReport,
 } from '../cli/commands/doctor.js';
-import { resetConfigCache } from '../config/config.js';
-import { installSkill } from '../skill/installer.js';
+import { resetConfigCache } from '../generators/config-generator/config.js';
+import { installSkill } from '../generators/skill/installer.js';
 import { cleanupTempDirs, makeIndexedProject, makeProject } from './helpers.js';
 
 afterEach(async () => {

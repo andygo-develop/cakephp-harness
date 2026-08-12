@@ -3,9 +3,9 @@
  *
  * (This file backs the `index` subcommand; it is not a barrel export.)
  */
-import { readManualMeta } from '../../../manuals/downloader.js';
-import { indexManuals, type IndexResult } from '../../../manuals/indexer.js';
-import { ManualRepository } from '../../../manuals/repository.js';
+import { readManualMeta } from '../../../rags/manuals/downloader.js';
+import { indexManuals, type IndexResult } from '../../../rags/manuals/indexer.js';
+import { ManualRepository } from '../../../rags/manuals/repository.js';
 import { logger } from '../../../logger.js';
 import { loadContext } from '../../context.js';
 

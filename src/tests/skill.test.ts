@@ -2,8 +2,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { installSkill, skillDirFor } from '../skill/installer.js';
-import { listTemplateFiles, templateRoot } from '../skill/templates.js';
+import { installSkill, skillDirFor } from '../generators/skill/installer.js';
+import { listTemplateFiles, templateRoot } from '../generators/skill/templates.js';
 import { cleanupTempDirs, makeProject } from './helpers.js';
 
 afterEach(cleanupTempDirs);

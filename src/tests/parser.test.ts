@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { hashContent, parsePage, sectionForPath, urlForPath } from '../manuals/parser.js';
-import { parseFrontMatter, slugify, splitFrontMatter, toExcerpt } from '../manuals/normalizer.js';
+import { hashContent, parsePage, sectionForPath, urlForPath } from '../rags/manuals/parser.js';
+import { parseFrontMatter, slugify, splitFrontMatter, toExcerpt } from '../rags/manuals/normalizer.js';
 import { FIXTURE_DOCS } from './helpers.js';
 
 const parse = (path: string, source: string) =>

@@ -9,7 +9,7 @@ import path from 'node:path';
 import * as tar from 'tar';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { assertInside, extractDocsTarball, readManualMeta, safeDocPath } from '../manuals/downloader.js';
+import { assertInside, extractDocsTarball, readManualMeta, safeDocPath } from '../rags/manuals/downloader.js';
 import { cleanupTempDirs, makeTempDir } from './helpers.js';
 
 afterEach(cleanupTempDirs);

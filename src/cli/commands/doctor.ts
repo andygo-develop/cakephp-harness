@@ -14,17 +14,17 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 
-import { harnessPaths, requireCakePhpProject } from '../../cakephp/project.js';
-import { loadConfig, reconcileConfig } from '../../config/config.js';
+import { harnessPaths, requireCakePhpProject } from '../cakephp/project.js';
+import { loadConfig, reconcileConfig } from '../../generators/config-generator/config.js';
 import { isHarnessError } from '../../errors.js';
-import { openCorpus } from '../../manuals/corpus.js';
-import { readManualMeta } from '../../manuals/downloader.js';
+import { openCorpus } from '../../rags/manuals/corpus.js';
+import { readManualMeta } from '../../rags/manuals/downloader.js';
 import { createMcpContext } from '../../mcp/context.js';
 import { createServer } from '../../mcp/server.js';
-import { skillDirFor } from '../../skill/installer.js';
-import { instructionsInstalled } from '../../targets/instructions.js';
-import { TARGETS } from '../../targets/registry.js';
-import type { TargetId } from '../../targets/types.js';
+import { skillDirFor } from '../../generators/skill/installer.js';
+import { instructionsInstalled } from '../../generators/targets/instructions.js';
+import { TARGETS } from '../../generators/targets/registry.js';
+import type { TargetId } from '../../generators/targets/types.js';
 import { logger } from '../../logger.js';
 
 export type CheckStatus = 'ok' | 'fail' | 'skip';

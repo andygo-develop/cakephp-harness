@@ -8,10 +8,10 @@
  * every coding agent the project is configured for, in whatever form that agent
  * reads: a Cursor rule, a block in AGENTS.md, a block in GEMINI.md.
  */
-import { requireCakePhpProject } from '../../../cakephp/project.js';
-import { loadConfig } from '../../../config/config.js';
-import { installInstructionsFor, type TargetPartOutcome } from '../../../targets/install.js';
-import { parseTargetIds } from '../../../targets/registry.js';
+import { requireCakePhpProject } from '../../cakephp/project.js';
+import { loadConfig } from '../../../generators/config-generator/config.js';
+import { installInstructionsFor, type TargetPartOutcome } from '../../../generators/targets/install.js';
+import { parseTargetIds } from '../../../generators/targets/registry.js';
 import { reportInstructions, type Verb } from '../targets/report.js';
 
 export interface SkillCommandOptions {

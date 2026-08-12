@@ -9,10 +9,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
-import { requireCakePhpProject } from '../../cakephp/project.js';
-import { requireConfig } from '../../config/config.js';
-import { toExcerpt } from '../../manuals/normalizer.js';
-import { openSpecCorpus, searchSpecs } from '../../specs/search.js';
+import { requireCakePhpProject } from '../../cli/cakephp/project.js';
+import { requireConfig } from '../../generators/config-generator/config.js';
+import { toExcerpt } from '../../rags/manuals/normalizer.js';
+import { openSpecCorpus, searchSpecs } from '../../rags/specs/search.js';
 import type { McpContext, ToolResult } from '../context.js';
 import { toolError } from '../context.js';
 

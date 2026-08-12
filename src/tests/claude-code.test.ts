@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { inspectRegistration, registerServer } from '../mcp/claude-code.js';
+import { inspectRegistration, registerServer } from '../generators/claude-code-mcp.js';
 import { cleanupTempDirs, makeProject } from './helpers.js';
 
 afterEach(cleanupTempDirs);

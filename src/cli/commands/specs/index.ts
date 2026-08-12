@@ -6,10 +6,10 @@
  * repository until the developer asks for it.
  */
 import { logger } from '../../../logger.js';
-import { indexSpecs, type SpecIndexResult } from '../../../specs/indexer.js';
-import { SpecRepository } from '../../../specs/repository.js';
-import { specIndexFile } from '../../../specs/search.js';
-import { updateConfig } from '../../../config/config.js';
+import { indexSpecs, type SpecIndexResult } from '../../../rags/specs/indexer.js';
+import { SpecRepository } from '../../../rags/specs/repository.js';
+import { specIndexFile } from '../../../rags/specs/search.js';
+import { updateConfig } from '../../../generators/config-generator/config.js';
 import { loadContext } from '../../context.js';
 
 export interface SpecsIndexOptions {

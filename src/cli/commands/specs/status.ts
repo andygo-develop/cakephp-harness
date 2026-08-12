@@ -4,9 +4,9 @@
 import { access } from 'node:fs/promises';
 
 import { logger } from '../../../logger.js';
-import { discoverSpecFiles } from '../../../specs/discovery.js';
-import { SpecRepository } from '../../../specs/repository.js';
-import { specIndexFile } from '../../../specs/search.js';
+import { discoverSpecFiles } from '../../../rags/specs/discovery.js';
+import { SpecRepository } from '../../../rags/specs/repository.js';
+import { specIndexFile } from '../../../rags/specs/search.js';
 import { loadContext } from '../../context.js';
 
 export interface SpecsStatusOptions {

@@ -4,10 +4,10 @@
  * Every tool call re-resolves the project so that a long-running server picks
  * up a newly synced index, or a changed CakePHP version, without a restart.
  */
-import { requireCakePhpProject } from '../cakephp/project.js';
-import { reconcileConfig, requireConfig } from '../config/config.js';
+import { requireCakePhpProject } from '../cli/cakephp/project.js';
+import { reconcileConfig, requireConfig } from '../generators/config-generator/config.js';
 import { isHarnessError } from '../errors.js';
-import { openCorpus, type ResolvedCorpus } from '../manuals/corpus.js';
+import { openCorpus, type ResolvedCorpus } from '../rags/manuals/corpus.js';
 
 export interface McpContext {
   /** Directory the server was started in — normally the project root. */

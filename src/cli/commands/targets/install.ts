@@ -8,10 +8,10 @@
  */
 import { logger } from '../../../logger.js';
 import { loadContext } from '../../context.js';
-import { installTargets, registerTargets } from '../../../targets/install.js';
-import { parseTargetIds, TARGETS } from '../../../targets/registry.js';
-import type { TargetRegistrationState } from '../../../targets/mcp.js';
-import type { TargetDefinition, TargetId } from '../../../targets/types.js';
+import { installTargets, registerTargets } from '../../../generators/targets/install.js';
+import { parseTargetIds, TARGETS } from '../../../generators/targets/registry.js';
+import type { TargetRegistrationState } from '../../../generators/targets/mcp.js';
+import type { TargetDefinition, TargetId } from '../../../generators/targets/types.js';
 import { confirm } from '../../prompt.js';
 import { reportInstructions, reportRoles } from './report.js';
 

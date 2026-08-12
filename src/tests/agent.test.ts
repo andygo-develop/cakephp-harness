@@ -2,8 +2,8 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AGENT_NAMES, agentsDirFor, installAgents } from '../agent/installer.js';
-import { listTemplateFiles, packageTemplateDir, render } from '../install/template-installer.js';
+import { AGENT_NAMES, agentsDirFor, installAgents } from '../generators/agent/installer.js';
+import { listTemplateFiles, packageTemplateDir, render } from '../generators/template-installer.js';
 import { cleanupTempDirs, makeProject } from './helpers.js';
 
 afterEach(cleanupTempDirs);

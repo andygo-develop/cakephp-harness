@@ -53,17 +53,25 @@ removing, or renaming CLI commands.
 
 - `bin/cakephp-harness.js` - executable CLI entrypoint.
 - `src/cli/` - command registration and command implementations.
-- `src/cakephp/` - CakePHP project/version detection.
-- `src/config/` - harness configuration schema and loading.
-- `src/manuals/` - CakePHP manual download, parsing, indexing, and search.
-- `src/specs/` - optional project-spec discovery, parsing, indexing, and search.
-- `src/mcp/` - MCP server, context, Claude Code registration, and tools.
-- `src/targets/` - coding-agent support: the registry of agents, and the writers
-  for guidance, roles and MCP registration in each agent's own dialect.
-- `src/skill/` and `src/agent/` - installation logic for the Claude Code Skill
-  and subagents, used by the `claude-code` target.
-- `src/templates/` - bundled skill and agent template source files. These are
-  the single source of guidance; every target renders from them.
+- `src/cli/cakephp/` - CakePHP project/version detection.
+- `src/generators/config-generator/` - harness configuration schema and loading.
+- `src/rags/manuals/` - CakePHP manual download, parsing, indexing, and search.
+- `src/rags/specs/` - optional project-spec discovery, parsing, indexing, and search.
+- `src/mcp/` - the MCP protocol server itself: server, context, and tools. Not
+  where per-agent files get written — see `src/generators/`.
+- `src/generators/` - everything that writes files into a developer's project:
+  - `targets/` - the registry of coding agents, and the writers for guidance,
+    roles and MCP registration in each agent's own dialect.
+  - `skill/` and `agent/` - installation logic for the Claude Code Skill and
+    subagents, used by the `claude-code` target.
+  - `template-installer.ts` - the shared, idempotent, edit-preserving template
+    engine every generator is built on.
+  - `mcp-entry.ts` - the one description of the `npx … mcp start` launch
+    command, shared by every target's MCP registration.
+  - `claude-code-mcp.ts` - the named Claude Code entry point for MCP
+    registration (thin wrapper over `targets/mcp.ts`).
+- `src/generators/templates/` - bundled skill and agent template source files. These are
+  the single source of guidance; every generator renders from them.
 - `src/tests/` - Vitest test suite.
 - `dist/` - generated build output. Do not edit by hand.
 
@@ -84,8 +92,9 @@ removing, or renaming CLI commands.
 - Do not clobber local skill or agent edits during install/update flows unless
   the command contract explicitly allows it.
 - Adding a coding agent means adding a `TargetDefinition` in
-  `src/targets/registry.ts` and teaching the three writers about its dialect —
-  never a second copy of the guidance. Content lives only in `src/templates/`.
+  `src/generators/targets/registry.ts` and teaching the three writers about its
+  dialect — never a second copy of the guidance. Content lives only in
+  `src/generators/templates/`.
 - Files in a project's own directories (`.cursor/`, `AGENTS.md`, `opencode.json`)
   belong to the developer. Merge into them, never rewrite them wholesale, and
   keep harness bookkeeping in `.cakephp-harness/targets/`.

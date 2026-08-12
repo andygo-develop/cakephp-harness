@@ -8,8 +8,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
-import { toExcerpt } from '../../manuals/normalizer.js';
-import { searchManuals } from '../../manuals/search.js';
+import { toExcerpt } from '../../rags/manuals/normalizer.js';
+import { searchManuals } from '../../rags/manuals/search.js';
 import type { McpContext, ToolResult } from '../context.js';
 import { toolError } from '../context.js';
 

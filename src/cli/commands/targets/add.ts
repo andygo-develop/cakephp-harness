@@ -7,10 +7,10 @@
  * have to report.
  */
 import { logger } from '../../../logger.js';
-import { updateConfig } from '../../../config/config.js';
+import { updateConfig } from '../../../generators/config-generator/config.js';
 import { loadContext } from '../../context.js';
-import { installTargets } from '../../../targets/install.js';
-import { parseTargetIds, TARGETS } from '../../../targets/registry.js';
+import { installTargets } from '../../../generators/targets/install.js';
+import { parseTargetIds, TARGETS } from '../../../generators/targets/registry.js';
 import { reportInstructions, reportRoles } from './report.js';
 import { registerTargetsInteractively } from './install.js';
 

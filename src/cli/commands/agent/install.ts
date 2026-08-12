@@ -8,10 +8,10 @@
  * configured for, as subagents where the tool has them and as its nearest
  * equivalent — a command, or a playbook document — where it does not.
  */
-import { requireCakePhpProject } from '../../../cakephp/project.js';
-import { loadConfig } from '../../../config/config.js';
-import { installRolesFor, type TargetPartOutcome } from '../../../targets/install.js';
-import { parseTargetIds } from '../../../targets/registry.js';
+import { requireCakePhpProject } from '../../cakephp/project.js';
+import { loadConfig } from '../../../generators/config-generator/config.js';
+import { installRolesFor, type TargetPartOutcome } from '../../../generators/targets/install.js';
+import { parseTargetIds } from '../../../generators/targets/registry.js';
 import { reportRoles, type Verb } from '../targets/report.js';
 
 export interface AgentCommandOptions {

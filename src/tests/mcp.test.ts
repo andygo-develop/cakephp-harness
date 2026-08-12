@@ -3,7 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { rm } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { harnessPaths } from '../cakephp/project.js';
+import { harnessPaths } from '../cli/cakephp/project.js';
 import { createMcpContext } from '../mcp/context.js';
 import { createServer } from '../mcp/server.js';
 import { runGetTool } from '../mcp/tools/get-manual.js';

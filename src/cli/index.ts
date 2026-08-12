@@ -10,7 +10,7 @@ import { Command } from 'commander';
 
 import { isHarnessError } from '../errors.js';
 import { logger } from '../logger.js';
-import { parseTargetIds } from '../targets/registry.js';
+import { parseTargetIds } from '../generators/targets/registry.js';
 import { agentInstallCommand } from './commands/agent/install.js';
 import { agentUpdateCommand } from './commands/agent/update.js';
 import { doctorCommand } from './commands/doctor.js';

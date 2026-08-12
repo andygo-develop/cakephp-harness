@@ -6,8 +6,8 @@
  * and not the other, and a single yes/no would hide exactly that.
  */
 import { logger } from '../../../logger.js';
-import { inspectRegistrations } from '../../../targets/mcp.js';
-import { TARGETS } from '../../../targets/registry.js';
+import { inspectRegistrations } from '../../../generators/targets/mcp.js';
+import { TARGETS } from '../../../generators/targets/registry.js';
 import { loadContext } from '../../context.js';
 import { collectStatus } from '../manuals/status.js';
 

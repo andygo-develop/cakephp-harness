@@ -2,9 +2,9 @@ import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { detectCakePhpVersion, detectFromComposerJson, detectFromLock } from '../cakephp/detect-version.js';
-import { findProjectRoot, requireCakePhpProject } from '../cakephp/project.js';
-import { docsLineForMajor, majorForDocsLine, parseConstraint, parseExact, versionFromString } from '../cakephp/version.js';
+import { detectCakePhpVersion, detectFromComposerJson, detectFromLock } from '../cli/cakephp/detect-version.js';
+import { findProjectRoot, requireCakePhpProject } from '../cli/cakephp/project.js';
+import { docsLineForMajor, majorForDocsLine, parseConstraint, parseExact, versionFromString } from '../cli/cakephp/version.js';
 import { HarnessError } from '../errors.js';
 import { cleanupTempDirs, makeProject, makeTempDir } from './helpers.js';
 

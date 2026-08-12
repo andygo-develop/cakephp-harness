@@ -8,10 +8,10 @@
 import path from 'node:path';
 
 import { logger } from '../../../logger.js';
-import type { TargetPartOutcome } from '../../../targets/install.js';
-import { SHARED_ROLES_DIR } from '../../../targets/instructions.js';
-import { SKILL_NAME } from '../../../skill/templates.js';
-import { countByStatus, type FileOutcome, type TargetDefinition } from '../../../targets/types.js';
+import type { TargetPartOutcome } from '../../../generators/targets/install.js';
+import { SHARED_ROLES_DIR } from '../../../generators/targets/instructions.js';
+import { SKILL_NAME } from '../../../generators/skill/templates.js';
+import { countByStatus, type FileOutcome, type TargetDefinition } from '../../../generators/targets/types.js';
 
 export type Verb = 'Installed' | 'Updated';
 
