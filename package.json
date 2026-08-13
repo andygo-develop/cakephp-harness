@@ -1,6 +1,6 @@
 {
   "name": "@andygo.dev/cakephp-harness",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Local AI development harness for CakePHP projects: version-aware manual sync, SQLite/FTS5 search, a CakePHP Claude Code Skill, and an MCP server.",
   "keywords": [
     "cakephp",
@@ -19,6 +19,7 @@
     "type": "git",
     "url": "git+https://github.com/andygo-develop/cakephp-harness.git"
   },
+  "author": "Andy Kramar <andygo.develop@gmail.com>",
   "license": "MIT",
   "type": "module",
   "bin": {
